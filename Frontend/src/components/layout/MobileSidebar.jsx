@@ -1,13 +1,16 @@
-import React from 'react';
-import { NavLink, useNavigate } from 'react-router-dom';
+import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   MessageSquare,
   Settings,
   X,
   LogOut,
   Sparkles,
+  Plus,
+  Loader2,
 } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
+import ConversationList from './ConversationList';
 
 export const MobileSidebar = () => {
   const {
@@ -16,10 +19,13 @@ export const MobileSidebar = () => {
     user,
     logoutUser,
     showToast,
-    requestConfirm,
+    createNewConversation,
+    setCurrentConversationId,
+    fetchMessages,
   } = useAppStore();
 
   const navigate = useNavigate();
+  const [creating, setCreating] = useState(false);
 
   if (!mobileSidebarOpen) return null;
 
@@ -40,19 +46,44 @@ export const MobileSidebar = () => {
     setMobileSidebarOpen(false);
   };
 
+  const handleNewChat = async () => {
+    if (creating) return;
+    setCreating(true);
+    try {
+      await createNewConversation();
+      navigate('/agent/chat');
+      setMobileSidebarOpen(false);
+    } catch (err) {
+      showToast(err || 'Could not create conversation', 'error');
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const handleSelectConversation = async (id) => {
+    setCurrentConversationId(id);
+    navigate('/agent/chat');
+    setMobileSidebarOpen(false);
+    try {
+      await fetchMessages(id);
+    } catch (err) {
+      console.warn('Could not fetch conversation messages:', err);
+    }
+  };
+
   return (
     <div className="fixed inset-0 z-50 lg:hidden flex">
       {/* Backdrop */}
       <div
         className="fixed inset-0 bg-black/70 backdrop-blur-sm transition-opacity"
         onClick={() => setMobileSidebarOpen(false)}
-      ></div>
+      />
 
       {/* Drawer */}
-      <div className="relative w-72 max-w-[80vw] h-full bg-[#11141B] border-r border-[#232B3E] flex flex-col justify-between p-4 z-10 shadow-2xl">
-        <div className="flex flex-col gap-4">
+      <div className="relative w-72 max-w-[85vw] h-full bg-[#11141B] border-r border-[#232B3E] flex flex-col justify-between p-4 z-10 shadow-2xl">
+        <div className="flex flex-col gap-3.5 flex-1 min-h-0">
           {/* Header */}
-          <div className="flex items-center justify-between pb-3 border-b border-[#232B3E]">
+          <div className="flex items-center justify-between pb-3 border-b border-[#232B3E] shrink-0">
             <div className="flex items-center gap-2">
               <div className="w-8 h-8 rounded-lg bg-[#181D2A] border border-[#232B3E] flex items-center justify-center text-[#8B7CFF]">
                 <Sparkles className="w-4 h-4" />
@@ -68,8 +99,23 @@ export const MobileSidebar = () => {
             </button>
           </div>
 
+          {/* New Chat */}
+          <button
+            type="button"
+            onClick={handleNewChat}
+            disabled={creating}
+            className="flex items-center justify-center gap-2 p-2.5 rounded-xl bg-[#8B7CFF]/15 hover:bg-[#8B7CFF]/25 border border-[#8B7CFF]/40 text-xs font-semibold text-[#F1F5F9] shrink-0 disabled:opacity-60"
+          >
+            {creating ? (
+              <Loader2 className="w-4 h-4 animate-spin text-[#8B7CFF]" />
+            ) : (
+              <Plus className="w-4 h-4 text-[#8B7CFF]" />
+            )}
+            <span>New Chat</span>
+          </button>
+
           {/* Navigation Links */}
-          <div className="flex flex-col gap-1">
+          <div className="flex flex-col gap-1 shrink-0">
             <button
               onClick={() => handleNav('/agent/chat')}
               className="flex items-center gap-3 p-2.5 rounded-xl text-xs font-medium text-[#F1F5F9] hover:bg-[#181D2A] transition-colors text-left"
@@ -86,10 +132,15 @@ export const MobileSidebar = () => {
               <span>Settings</span>
             </button>
           </div>
+
+          {/* Conversations */}
+          <div className="flex-1 overflow-y-auto pt-2 border-t border-[#232B3E]/70 min-h-0">
+            <ConversationList onSelectConversation={handleSelectConversation} />
+          </div>
         </div>
 
         {/* Footer User Profile */}
-        <div className="pt-3 border-t border-[#232B3E]">
+        <div className="pt-3 border-t border-[#232B3E] shrink-0">
           {user ? (
             <div className="flex items-center justify-between p-2 rounded-xl bg-[#181D2A] border border-[#232B3E]">
               <div className="flex items-center gap-2 overflow-hidden">

@@ -1,4 +1,4 @@
-import React from 'react';
+import { useEffect } from 'react';
 import { Outlet, Navigate } from 'react-router-dom';
 import Sidebar from './Sidebar';
 import MobileSidebar from './MobileSidebar';
@@ -9,9 +9,23 @@ import LoadingState from '../common/LoadingState';
 import { useAppStore } from '../../store/useAppStore';
 
 export const AppShell = () => {
-  const { isSidebarCollapsed, user, isAuthLoading } = useAppStore();
+  const {
+    isSidebarCollapsed,
+    user,
+    isAuthLoading,
+    fetchConversations,
+  } = useAppStore();
 
-  // If initial authentication check with backend is still running and no cached user exists
+  // Load user's conversations once authenticated
+  useEffect(() => {
+    if (user) {
+      fetchConversations().catch((err) => {
+        console.warn('Could not load conversations:', err);
+      });
+    }
+  }, [user?.userId, user?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Show loading only when we don't have a cached user yet
   if (!user && isAuthLoading) {
     return (
       <div className="min-h-screen bg-[#0B0D12] text-[#F1F5F9] flex items-center justify-center">

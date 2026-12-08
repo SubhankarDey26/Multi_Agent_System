@@ -1,15 +1,14 @@
-import React, { useEffect, useCallback } from 'react';
+import { useEffect, useCallback } from 'react';
 import { Provider } from 'react-redux';
 import { store } from './store';
 import { useAppDispatch, useAppSelector } from './hooks';
 import {
   verifySession,
+  loginWithGoogle as loginWithGoogleThunk,
   processGoogleRedirect,
   logoutUser as logoutUserThunk,
   setUser,
-  loginDemo,
   clearUser,
-  setLoadingDone,
 } from './slices/authSlice';
 import {
   toggleTheme as toggleThemeAction,
@@ -26,11 +25,17 @@ import {
   setCurrentConversationId as setCurrentConversationIdAction,
   addMessage as addMessageAction,
   clearMessages as clearMessagesAction,
+  resetChatState as resetChatStateAction,
+  fetchConversations as fetchConversationsThunk,
+  createNewConversation as createNewConversationThunk,
+  renameConversation as renameConversationThunk,
+  fetchMessages as fetchMessagesThunk,
+  sendAgentPrompt as sendAgentPromptThunk,
 } from './slices/chatSlice';
 import authService from '../services/authService';
 
 /**
- * AppInitializer component runs inside Redux Provider to trigger session verification on boot
+ * AppInitializer runs inside Redux Provider to sync theme and verify session on boot.
  */
 const AppInitializer = ({ children }) => {
   const dispatch = useAppDispatch();
@@ -48,25 +53,16 @@ const AppInitializer = ({ children }) => {
     }
   }, [theme]);
 
-  // On boot, verify session against backend.
-  // If a valid cached user already exists (from redirect result or demo), skip the
-  // backend round-trip to avoid clearing the user during the race window.
-  const existingUser = useAppSelector((state) => state.auth.user);
+  // Verify backend session (/api/me) on boot without clearing cached user prematurely
   useEffect(() => {
-    if (existingUser) {
-      // User already in Redux (from getStoredUser() initial state) — just mark loading done
-      dispatch(setLoadingDone());
-    } else {
-      // No cached user — verify against backend /api/me
-      dispatch(verifySession());
-    }
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+    dispatch(verifySession());
+  }, [dispatch]);
 
   return children;
 };
 
 /**
- * AppStoreProvider wraps application with Redux Provider
+ * AppStoreProvider wraps application with Redux Provider.
  */
 export const AppStoreProvider = ({ children }) => {
   return (
@@ -77,28 +73,46 @@ export const AppStoreProvider = ({ children }) => {
 };
 
 /**
- * useAppStore hook provides clean unified access to Redux state and actions
+ * useAppStore hook provides unified access to Redux state and actions.
  */
 export const useAppStore = () => {
   const dispatch = useAppDispatch();
 
-  // Redux Selectors
+  // Auth selectors
   const user = useAppSelector((state) => state.auth.user);
   const isAuthLoading = useAppSelector((state) => state.auth.isAuthLoading);
   const authError = useAppSelector((state) => state.auth.error);
 
+  // UI selectors
   const theme = useAppSelector((state) => state.ui.theme);
   const isSidebarCollapsed = useAppSelector((state) => state.ui.isSidebarCollapsed);
   const mobileSidebarOpen = useAppSelector((state) => state.ui.mobileSidebarOpen);
   const toast = useAppSelector((state) => state.ui.toast);
   const confirmState = useAppSelector((state) => state.ui.confirmState);
 
+  // Chat selectors
+  const conversations = useAppSelector((state) => state.chat.conversations);
   const currentConversationId = useAppSelector((state) => state.chat.currentConversationId);
   const messagesMap = useAppSelector((state) => state.chat.messagesMap);
+  const isLoadingConversations = useAppSelector((state) => state.chat.isLoadingConversations);
+  const isLoadingMessages = useAppSelector((state) => state.chat.isLoadingMessages);
+  const isSending = useAppSelector((state) => state.chat.isSending);
+  const chatError = useAppSelector((state) => state.chat.error);
 
-  // Auth Dispatches
-  const loginUser = useCallback((userData) => {
-    dispatch(setUser(userData));
+  // Auth Actions
+  const loginUser = useCallback(
+    (userData) => {
+      dispatch(setUser(userData));
+    },
+    [dispatch]
+  );
+
+  const loginWithGoogle = useCallback(async () => {
+    return await dispatch(loginWithGoogleThunk()).unwrap();
+  }, [dispatch]);
+
+  const handleGoogleRedirect = useCallback(async () => {
+    return await dispatch(processGoogleRedirect()).unwrap();
   }, [dispatch]);
 
   const logoutUser = useCallback(async () => {
@@ -107,6 +121,8 @@ export const useAppStore = () => {
     } catch (err) {
       console.warn('Logout warning:', err);
       dispatch(clearUser());
+    } finally {
+      dispatch(resetChatStateAction());
     }
     return true;
   }, [dispatch]);
@@ -115,70 +131,119 @@ export const useAppStore = () => {
     return await dispatch(verifySession()).unwrap();
   }, [dispatch]);
 
-  const handleGoogleRedirect = useCallback(async () => {
-    return await dispatch(processGoogleRedirect()).unwrap();
-  }, [dispatch]);
-
-  // UI Dispatches
+  // UI Actions
   const toggleTheme = useCallback(() => {
     dispatch(toggleThemeAction());
   }, [dispatch]);
 
-  const setTheme = useCallback((newTheme) => {
-    dispatch(setThemeAction(newTheme));
-  }, [dispatch]);
+  const setTheme = useCallback(
+    (newTheme) => {
+      dispatch(setThemeAction(newTheme));
+    },
+    [dispatch]
+  );
 
   const toggleSidebarCollapse = useCallback(() => {
     dispatch(toggleSidebarCollapseAction());
   }, [dispatch]);
 
-  const setSidebarCollapsed = useCallback((collapsed) => {
-    dispatch(setSidebarCollapsedAction(collapsed));
+  const setSidebarCollapsed = useCallback(
+    (collapsed) => {
+      dispatch(setSidebarCollapsedAction(collapsed));
+    },
+    [dispatch]
+  );
+
+  const setMobileSidebarOpen = useCallback(
+    (open) => {
+      dispatch(setMobileSidebarOpenAction(open));
+    },
+    [dispatch]
+  );
+
+  const showToast = useCallback(
+    (message, type = 'info', duration = 3000) => {
+      dispatch(showToastAction({ message, type }));
+      setTimeout(() => {
+        dispatch(hideToastAction());
+      }, duration);
+    },
+    [dispatch]
+  );
+
+  const requestConfirm = useCallback(
+    ({ title, message, confirmText = 'Confirm', onConfirm }) => {
+      dispatch(
+        openConfirmAction({
+          title,
+          message,
+          confirmText,
+          onConfirm: () => {
+            onConfirm?.();
+            dispatch(closeConfirmAction());
+          },
+          onCancel: () => {
+            dispatch(closeConfirmAction());
+          },
+        })
+      );
+    },
+    [dispatch]
+  );
+
+  // Chat & Agent Actions
+  const setCurrentConversationId = useCallback(
+    (id) => {
+      dispatch(setCurrentConversationIdAction(id));
+    },
+    [dispatch]
+  );
+
+  const fetchConversations = useCallback(async () => {
+    return await dispatch(fetchConversationsThunk()).unwrap();
   }, [dispatch]);
 
-  const setMobileSidebarOpen = useCallback((open) => {
-    dispatch(setMobileSidebarOpenAction(open));
+  const createNewConversation = useCallback(async () => {
+    return await dispatch(createNewConversationThunk()).unwrap();
   }, [dispatch]);
 
-  const showToast = useCallback((message, type = 'info', duration = 3000) => {
-    dispatch(showToastAction({ message, type }));
-    setTimeout(() => {
-      dispatch(hideToastAction());
-    }, duration);
-  }, [dispatch]);
+  const renameConversation = useCallback(
+    async (id, title) => {
+      return await dispatch(renameConversationThunk({ id, title })).unwrap();
+    },
+    [dispatch]
+  );
 
-  const requestConfirm = useCallback(({ title, message, confirmText = 'Confirm', onConfirm }) => {
-    dispatch(
-      openConfirmAction({
-        title,
-        message,
-        confirmText,
-        onConfirm: () => {
-          onConfirm?.();
-          dispatch(closeConfirmAction());
-        },
-        onCancel: () => {
-          dispatch(closeConfirmAction());
-        },
-      })
-    );
-  }, [dispatch]);
+  const fetchMessages = useCallback(
+    async (conversationId) => {
+      return await dispatch(fetchMessagesThunk(conversationId)).unwrap();
+    },
+    [dispatch]
+  );
 
-  // Chat Dispatches
-  const setCurrentConversationId = useCallback((id) => {
-    dispatch(setCurrentConversationIdAction(id));
-  }, [dispatch]);
+  const sendAgentPrompt = useCallback(
+    async (prompt, conversationId) => {
+      return await dispatch(sendAgentPromptThunk({ prompt, conversationId })).unwrap();
+    },
+    [dispatch]
+  );
 
-  const addMessage = useCallback((conversationId, message) => {
-    dispatch(addMessageAction({ conversationId, message }));
-  }, [dispatch]);
+  const addMessage = useCallback(
+    (conversationId, message) => {
+      dispatch(addMessageAction({ conversationId, message }));
+    },
+    [dispatch]
+  );
 
-  const clearMessages = useCallback((conversationId) => {
-    dispatch(clearMessagesAction(conversationId));
-  }, [dispatch]);
+  const clearMessages = useCallback(
+    (conversationId) => {
+      dispatch(clearMessagesAction(conversationId));
+    },
+    [dispatch]
+  );
 
   return {
-    // Redux State
+    // State
     user,
     isAuthLoading,
     authError,
@@ -187,14 +252,20 @@ export const useAppStore = () => {
     mobileSidebarOpen,
     toast,
     confirmState,
+    conversations,
     currentConversationId,
     messagesMap,
+    isLoadingConversations,
+    isLoadingMessages,
+    isSending,
+    chatError,
 
     // Auth Actions
     loginUser,
+    loginWithGoogle,
+    handleGoogleRedirect,
     logoutUser,
     refreshUser,
-    handleGoogleRedirect,
     getCurrentUser: () => authService.getCurrentUser(),
 
     // UI Actions
@@ -206,12 +277,16 @@ export const useAppStore = () => {
     showToast,
     requestConfirm,
 
-    // Chat Actions
+    // Chat & Agent Actions
     setCurrentConversationId,
+    fetchConversations,
+    createNewConversation,
+    renameConversation,
+    fetchMessages,
+    sendAgentPrompt,
     addMessage,
     clearMessages,
 
-    // Raw Redux Dispatch for direct slice actions
     dispatch,
   };
 };

@@ -1,24 +1,180 @@
-import { createSlice } from '@reduxjs/toolkit';
+import { createSlice, createAsyncThunk } from '@reduxjs/toolkit';
+import chatService from '../../services/chatService';
+import agentService from '../../services/agentService';
+
+const TASK_ID_KEY = 'cortex_current_task_id';
+const MESSAGES_MAP_KEY = 'cortex_messages_map';
 
 const getInitialTaskId = () => {
-  return localStorage.getItem('cortex_current_task_id') || 'workspace-main';
+  return localStorage.getItem(TASK_ID_KEY) || null;
 };
 
 const getInitialMessages = () => {
   try {
-    const saved = localStorage.getItem('cortex_messages_map');
+    const saved = localStorage.getItem(MESSAGES_MAP_KEY);
     if (saved) return JSON.parse(saved);
   } catch (err) {
     console.warn('Failed to parse cortex_messages_map from localStorage:', err);
   }
-  return {
-    'workspace-main': [],
-  };
+  return {};
 };
 
+const persistMessagesMap = (messagesMap) => {
+  try {
+    localStorage.setItem(MESSAGES_MAP_KEY, JSON.stringify(messagesMap));
+  } catch (err) {
+    console.warn('Failed to persist messages to localStorage:', err);
+  }
+};
+
+/**
+ * Fetch all conversations for the signed-in user from Chat Service.
+ */
+export const fetchConversations = createAsyncThunk(
+  'chat/fetchConversations',
+  async (_, { rejectWithValue }) => {
+    try {
+      const conversations = await chatService.getConversations();
+      return conversations;
+    } catch (err) {
+      return rejectWithValue(err.response?.data?.message || err.message);
+    }
+  }
+);
+
+/**
+ * Create a new conversation in Chat Service.
+ */
+export const createNewConversation = createAsyncThunk(
+  'chat/createNewConversation',
+  async (_, { rejectWithValue }) => {
+    try {
+      const conversation = await chatService.createConversation();
+      return conversation;
+    } catch (err) {
+      return rejectWithValue(err.response?.data?.message || err.message);
+    }
+  }
+);
+
+/**
+ * Rename an existing conversation.
+ */
+export const renameConversation = createAsyncThunk(
+  'chat/renameConversation',
+  async ({ id, title }, { rejectWithValue }) => {
+    try {
+      await chatService.updateConversation(id, title);
+      return { id, title };
+    } catch (err) {
+      return rejectWithValue({
+        id,
+        title,
+        error: err.response?.data?.message || err.message,
+      });
+    }
+  }
+);
+
+/**
+ * Fetch messages for a specific conversation.
+ */
+export const fetchMessages = createAsyncThunk(
+  'chat/fetchMessages',
+  async (conversationId, { rejectWithValue }) => {
+    try {
+      const messages = await chatService.getMessages(conversationId);
+      return { conversationId, messages };
+    } catch (err) {
+      return rejectWithValue({
+        conversationId,
+        error: err.response?.data?.message || err.message,
+      });
+    }
+  }
+);
+
+/**
+ * Send a prompt to the Agent Service (/api/agent/chat).
+ * Ensures a conversation exists first, adds optimistic user message,
+ * invokes LangGraph router/agents, appends assistant response,
+ * and saves assistant message + auto-title cleanly.
+ */
+export const sendAgentPrompt = createAsyncThunk(
+  'chat/sendAgentPrompt',
+  async ({ prompt, conversationId }, { dispatch, getState, rejectWithValue }) => {
+    let activeConvId = conversationId;
+
+    try {
+      // 1. Ensure a backend conversation exists before invoking agent
+      if (!activeConvId) {
+        const created = await dispatch(createNewConversation()).unwrap();
+        activeConvId = created._id;
+      }
+
+      // 2. Append user message immediately for responsive UI
+      const userMessage = {
+        id: `user-${Date.now()}`,
+        conversationId: activeConvId,
+        role: 'user',
+        content: prompt,
+        createdAt: new Date().toISOString(),
+      };
+      dispatch(addMessage({ conversationId: activeConvId, message: userMessage }));
+
+      // 3. Call backend Agent Service (/api/agent/chat)
+      const aiResponse = await agentService.sendPrompt(prompt, activeConvId);
+
+      const assistantMessage = {
+        id: `assistant-${Date.now()}`,
+        conversationId: activeConvId,
+        role: 'assistant',
+        content: aiResponse || 'No response received from agent.',
+        createdAt: new Date().toISOString(),
+      };
+      dispatch(addMessage({ conversationId: activeConvId, message: assistantMessage }));
+
+      // 4. Persist assistant reply in Chat Service (agent.controller saves user prompt; frontend saves assistant reply)
+      try {
+        await chatService.saveMessage(activeConvId, 'assistant', assistantMessage.content);
+      } catch (saveErr) {
+        console.warn('Could not persist assistant message to Chat Service:', saveErr);
+      }
+
+      // 5. Auto-title conversation on first prompt if still "New Chat"
+      const currentConv = getState().chat.conversations.find((c) => c._id === activeConvId);
+      if (currentConv && (!currentConv.title || currentConv.title === 'New Chat')) {
+        const autoTitle =
+          prompt.length > 42 ? `${prompt.slice(0, 42).trim()}...` : prompt.trim();
+        dispatch(updateConversationTitleLocal({ id: activeConvId, title: autoTitle }));
+        try {
+          await chatService.updateConversation(activeConvId, autoTitle);
+        } catch (titleErr) {
+          console.warn('Could not update conversation title on backend:', titleErr);
+        }
+      }
+
+      return { conversationId: activeConvId, assistantMessage };
+    } catch (err) {
+      return rejectWithValue({
+        conversationId: activeConvId,
+        message:
+          err.response?.data?.message ||
+          err.message ||
+          'Failed to get response from Cortex AI Agent.',
+      });
+    }
+  }
+);
+
 const initialState = {
+  conversations: [],
   currentConversationId: getInitialTaskId(),
   messagesMap: getInitialMessages(),
+  isLoadingConversations: false,
+  isLoadingMessages: false,
+  isSending: false,
+  error: null,
 };
 
 export const chatSlice = createSlice({
@@ -27,21 +183,27 @@ export const chatSlice = createSlice({
   reducers: {
     setCurrentConversationId: (state, action) => {
       state.currentConversationId = action.payload;
-      localStorage.setItem('cortex_current_task_id', action.payload);
+      if (action.payload) {
+        localStorage.setItem(TASK_ID_KEY, action.payload);
+      } else {
+        localStorage.removeItem(TASK_ID_KEY);
+      }
     },
     addMessage: (state, action) => {
       const { conversationId, message } = action.payload;
+      if (!conversationId) return;
       if (!state.messagesMap[conversationId]) {
         state.messagesMap[conversationId] = [];
       }
       state.messagesMap[conversationId].push(message);
-      try {
-        localStorage.setItem(
-          'cortex_messages_map',
-          JSON.stringify(state.messagesMap)
-        );
-      } catch (err) {
-        console.warn('Failed to persist messages to localStorage:', err);
+      persistMessagesMap(state.messagesMap);
+    },
+    updateConversationTitleLocal: (state, action) => {
+      const { id, title } = action.payload;
+      const conv = state.conversations.find((c) => c._id === id);
+      if (conv) {
+        conv.title = title;
+        conv.updatedAt = new Date().toISOString();
       }
     },
     clearMessages: (state, action) => {
@@ -49,24 +211,116 @@ export const chatSlice = createSlice({
       if (conversationId) {
         state.messagesMap[conversationId] = [];
       } else {
-        state.messagesMap = { 'workspace-main': [] };
+        state.messagesMap = {};
       }
-      try {
-        localStorage.setItem(
-          'cortex_messages_map',
-          JSON.stringify(state.messagesMap)
-        );
-      } catch (err) {
-        console.warn('Failed to persist messages to localStorage:', err);
-      }
+      persistMessagesMap(state.messagesMap);
     },
+    resetChatState: (state) => {
+      state.conversations = [];
+      state.currentConversationId = null;
+      state.messagesMap = {};
+      state.isLoadingConversations = false;
+      state.isLoadingMessages = false;
+      state.isSending = false;
+      state.error = null;
+      localStorage.removeItem(TASK_ID_KEY);
+      localStorage.removeItem(MESSAGES_MAP_KEY);
+    },
+  },
+  extraReducers: (builder) => {
+    builder
+      // fetchConversations
+      .addCase(fetchConversations.pending, (state) => {
+        state.isLoadingConversations = true;
+        state.error = null;
+      })
+      .addCase(fetchConversations.fulfilled, (state, action) => {
+        state.isLoadingConversations = false;
+        state.conversations = action.payload;
+        if (action.payload.length > 0) {
+          const exists = action.payload.some(
+            (c) => c._id === state.currentConversationId
+          );
+          if (!exists) {
+            state.currentConversationId = action.payload[0]._id;
+            localStorage.setItem(TASK_ID_KEY, action.payload[0]._id);
+          }
+        }
+      })
+      .addCase(fetchConversations.rejected, (state, action) => {
+        state.isLoadingConversations = false;
+        state.error = action.payload;
+      })
+      // createNewConversation
+      .addCase(createNewConversation.fulfilled, (state, action) => {
+        const conv = action.payload;
+        if (conv?._id) {
+          state.conversations = [
+            conv,
+            ...state.conversations.filter((c) => c._id !== conv._id),
+          ];
+          state.currentConversationId = conv._id;
+          localStorage.setItem(TASK_ID_KEY, conv._id);
+          if (!state.messagesMap[conv._id]) {
+            state.messagesMap[conv._id] = [];
+            persistMessagesMap(state.messagesMap);
+          }
+        }
+      })
+      // renameConversation
+      .addCase(renameConversation.fulfilled, (state, action) => {
+        const { id, title } = action.payload;
+        const conv = state.conversations.find((c) => c._id === id);
+        if (conv) {
+          conv.title = title;
+        }
+      })
+      .addCase(renameConversation.rejected, (state, action) => {
+        // Still reflect rename locally if backend route fails
+        if (action.payload?.id) {
+          const conv = state.conversations.find((c) => c._id === action.payload.id);
+          if (conv) {
+            conv.title = action.payload.title;
+          }
+        }
+      })
+      // fetchMessages
+      .addCase(fetchMessages.pending, (state) => {
+        state.isLoadingMessages = true;
+      })
+      .addCase(fetchMessages.fulfilled, (state, action) => {
+        state.isLoadingMessages = false;
+        const { conversationId, messages } = action.payload;
+        // Only overwrite local cache if backend returned messages or we had none
+        if (messages.length > 0 || !state.messagesMap[conversationId]) {
+          state.messagesMap[conversationId] = messages;
+          persistMessagesMap(state.messagesMap);
+        }
+      })
+      .addCase(fetchMessages.rejected, (state) => {
+        state.isLoadingMessages = false;
+      })
+      // sendAgentPrompt
+      .addCase(sendAgentPrompt.pending, (state) => {
+        state.isSending = true;
+        state.error = null;
+      })
+      .addCase(sendAgentPrompt.fulfilled, (state) => {
+        state.isSending = false;
+      })
+      .addCase(sendAgentPrompt.rejected, (state, action) => {
+        state.isSending = false;
+        state.error = action.payload?.message || 'Failed to send prompt';
+      });
   },
 });
 
 export const {
   setCurrentConversationId,
   addMessage,
+  updateConversationTitleLocal,
   clearMessages,
+  resetChatState,
 } = chatSlice.actions;
 
 export default chatSlice.reducer;

@@ -1,4 +1,4 @@
-import React from 'react';
+import { useState } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import {
   MessageSquare,
@@ -7,8 +7,11 @@ import {
   ChevronRight,
   LogOut,
   Sparkles,
+  Plus,
+  Loader2,
 } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
+import ConversationList from './ConversationList';
 
 export const Sidebar = () => {
   const {
@@ -17,10 +20,36 @@ export const Sidebar = () => {
     user,
     logoutUser,
     showToast,
-    requestConfirm,
+    createNewConversation,
+    setCurrentConversationId,
+    fetchMessages,
   } = useAppStore();
 
   const navigate = useNavigate();
+  const [creating, setCreating] = useState(false);
+
+  const handleNewChat = async () => {
+    if (creating) return;
+    setCreating(true);
+    try {
+      await createNewConversation();
+      navigate('/agent/chat');
+    } catch (err) {
+      showToast(err || 'Could not create conversation', 'error');
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const handleSelectConversation = async (id) => {
+    setCurrentConversationId(id);
+    navigate('/agent/chat');
+    try {
+      await fetchMessages(id);
+    } catch (err) {
+      console.warn('Could not fetch conversation messages:', err);
+    }
+  };
 
   const handleLogout = async () => {
     try {
@@ -40,24 +69,24 @@ export const Sidebar = () => {
       }`}
     >
       {/* Top area */}
-      <div className="flex flex-col gap-3 p-3.5 overflow-y-auto overflow-x-hidden flex-1">
+      <div className="flex flex-col gap-3 p-3.5 overflow-hidden flex-1 min-h-0">
         {/* Brand & collapse trigger */}
-        <div className="flex items-center justify-between px-1 py-1">
+        <div className="flex items-center justify-between px-1 py-1 shrink-0">
           <div
             onClick={() => navigate('/agent/chat')}
             className="flex items-center gap-2.5 cursor-pointer group"
           >
             <div className="w-8 h-8 rounded-lg bg-[#181D2A] border border-[#232B3E] flex items-center justify-center text-[#8B7CFF] shadow-[0_0_12px_rgba(139,124,255,0.25)] relative overflow-hidden shrink-0 group-hover:border-[#8B7CFF]/50 transition-colors">
               <Sparkles className="w-4 h-4 text-[#8B7CFF]" />
-              <div className="absolute inset-0 bg-gradient-to-tr from-[#8B7CFF]/20 to-[#56CFE1]/20 pointer-events-none"></div>
+              <div className="absolute inset-0 bg-gradient-to-tr from-[#8B7CFF]/20 to-[#56CFE1]/20 pointer-events-none" />
             </div>
 
             {!isSidebarCollapsed && (
               <div>
-                <div className="flex items-center gap-1.5">
-                  <span className="font-bold text-base tracking-tight text-[#F1F5F9]">Cortex AI</span>
-                </div>
-                <p className="text-[10px] text-[#94A3B8]">Autonomous Workspace</p>
+                <span className="font-bold text-base tracking-tight text-[#F1F5F9] block leading-tight">
+                  Cortex AI
+                </span>
+                <p className="text-[10px] text-[#94A3B8]">Multi-Agent Workspace</p>
               </div>
             )}
           </div>
@@ -71,8 +100,26 @@ export const Sidebar = () => {
           </button>
         </div>
 
-        {/* Navigation */}
-        <div className="flex flex-col gap-1 mt-3">
+        {/* New Chat Button */}
+        <button
+          type="button"
+          onClick={handleNewChat}
+          disabled={creating}
+          title="New Chat"
+          className={`flex items-center rounded-xl p-2.5 bg-[#8B7CFF]/15 hover:bg-[#8B7CFF]/25 text-[#F1F5F9] border border-[#8B7CFF]/40 transition-all text-xs font-semibold shrink-0 disabled:opacity-60 ${
+            isSidebarCollapsed ? 'justify-center' : 'justify-center gap-2'
+          }`}
+        >
+          {creating ? (
+            <Loader2 className="w-4 h-4 animate-spin text-[#8B7CFF]" />
+          ) : (
+            <Plus className="w-4 h-4 text-[#8B7CFF]" />
+          )}
+          {!isSidebarCollapsed && <span>New Chat</span>}
+        </button>
+
+        {/* Primary Navigation */}
+        <div className="flex flex-col gap-1 shrink-0">
           <NavLink
             to="/agent/chat"
             className={({ isActive }) =>
@@ -107,10 +154,17 @@ export const Sidebar = () => {
             {!isSidebarCollapsed && <span>Settings</span>}
           </NavLink>
         </div>
+
+        {/* Conversations History */}
+        {!isSidebarCollapsed && (
+          <div className="flex-1 overflow-y-auto pt-2 border-t border-[#232B3E]/70 min-h-0 pr-1">
+            <ConversationList onSelectConversation={handleSelectConversation} />
+          </div>
+        )}
       </div>
 
       {/* Bottom User Profile Card */}
-      <div className="p-3 border-t border-[#232B3E] flex flex-col gap-1 bg-[#0E1118]">
+      <div className="p-3 border-t border-[#232B3E] flex flex-col gap-1 bg-[#0E1118] shrink-0">
         {user ? (
           <div
             className={`p-2 rounded-xl bg-[#181D2A] border border-[#232B3E] flex items-center ${
@@ -128,7 +182,7 @@ export const Sidebar = () => {
                   alt={user.name || 'User'}
                   className="w-7 h-7 rounded-full object-cover border border-[#232B3E]"
                 />
-                <span className="absolute bottom-0 right-0 w-2 h-2 rounded-full bg-emerald-400 border border-[#11141B]"></span>
+                <span className="absolute bottom-0 right-0 w-2 h-2 rounded-full bg-emerald-400 border border-[#11141B]" />
               </div>
               {!isSidebarCollapsed && (
                 <div className="flex flex-col truncate">

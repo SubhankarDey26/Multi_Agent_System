@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Sparkles, AlertCircle, Loader2 } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
@@ -6,21 +6,29 @@ import authService from '../../services/authService';
 
 export const LoginPage = () => {
   const navigate = useNavigate();
-  const { loginUser, showToast, user, isAuthLoading, handleGoogleRedirect } = useAppStore();
+  const {
+    user,
+    showToast,
+    loginWithGoogle,
+    handleGoogleRedirect,
+  } = useAppStore();
 
-  // Local state for redirect result processing and button interaction
-  const [redirectChecking, setRedirectChecking] = useState(true);
+  const [loading, setLoading] = useState(false);
+  const [redirectChecking, setRedirectChecking] = useState(() =>
+    authService.hasPendingRedirect()
+  );
   const [error, setError] = useState('');
+  const [showRedirectFallback, setShowRedirectFallback] = useState(false);
   const redirectHandled = useRef(false);
 
-  // ── 1. If already authenticated → go straight to workspace ────────────────
+  // If authenticated, immediately enter the main workspace
   useEffect(() => {
-    if (!isAuthLoading && user) {
+    if (user) {
       navigate('/agent/chat', { replace: true });
     }
-  }, [user, isAuthLoading, navigate]);
+  }, [user, navigate]);
 
-  // ── 2. On mount: check if we're returning from a Google redirect ───────────
+  // Process any pending Google redirect sign-in on mount (fallback flow)
   useEffect(() => {
     if (redirectHandled.current) return;
     redirectHandled.current = true;
@@ -29,40 +37,71 @@ export const LoginPage = () => {
       try {
         const authData = await handleGoogleRedirect();
         if (authData) {
-          // Redirect result was present and processed — navigate to workspace
-          loginUser(authData);
           showToast(`Welcome, ${authData.name}!`, 'success');
           navigate('/agent/chat', { replace: true });
         }
       } catch (err) {
-        const code = err?.code || '';
-        if (code === 'auth/account-exists-with-different-credential') {
-          setError('An account already exists with this email using a different sign-in method.');
-        } else if (code !== 'auth/popup-closed-by-user') {
-          // Ignore stale popup errors that may appear from previous sessions
-          setError(err.response?.data?.message || err.message || 'Google sign-in failed. Please try again.');
-        }
+        const msg =
+          err?.message ||
+          err?.response?.data?.message ||
+          'Google sign-in failed. Please try again.';
+        setError(msg);
       } finally {
         setRedirectChecking(false);
       }
     })();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // ── 3. Google button: initiate full-page redirect (no popup, no unsafe-eval) ─
-  const handleGoogleLogin = () => {
+  // Primary Google Sign-In via Firebase Popup + Backend /api/auth/login
+  const handleGoogleLogin = async () => {
+    setLoading(true);
     setError('');
-    authService.initiateGoogleRedirect(); // Returns promise but page navigates away
+    setShowRedirectFallback(false);
+
+    try {
+      const authData = await loginWithGoogle();
+      if (authData) {
+        showToast(`Welcome, ${authData.name}!`, 'success');
+        navigate('/agent/chat', { replace: true });
+      }
+    } catch (err) {
+      const code = err?.code || '';
+      if (code === 'auth/popup-blocked') {
+        // Browser blocked popup — fall back seamlessly to redirect flow
+        try {
+          await authService.initiateGoogleRedirect();
+          return;
+        } catch (redirectErr) {
+          setError(redirectErr?.message || 'Popup was blocked and redirect sign-in failed.');
+        }
+      } else if (code === 'auth/popup-closed-by-user') {
+        setError('Google sign-in window was closed before completing.');
+        setShowRedirectFallback(true);
+      } else if (code === 'auth/account-exists-with-different-credential') {
+        setError('An account already exists with this email using a different sign-in method.');
+      } else {
+        setError(
+          err?.message ||
+            err?.response?.data?.message ||
+            'Google sign-in failed. Make sure the backend server is running.'
+        );
+      }
+    } finally {
+      setLoading(false);
+    }
   };
 
-  // ── 4. Demo access ─────────────────────────────────────────────────────────
-  const handleDemoAccess = () => {
-    const demoUser = authService.loginDemo('developer@cortex.ai', 'Cortex Developer');
-    loginUser(demoUser);
-    showToast('Signed in with Demo session', 'success');
-    navigate('/agent/chat');
+  const handleRedirectFallback = async () => {
+    setLoading(true);
+    setError('');
+    try {
+      await authService.initiateGoogleRedirect();
+    } catch (err) {
+      setLoading(false);
+      setError(err?.message || 'Unable to start Google redirect sign-in.');
+    }
   };
 
-  // Show "Completing sign-in…" overlay while processing redirect result
   if (redirectChecking) {
     return (
       <div className="min-h-screen bg-[#0B0D12] flex items-center justify-center">
@@ -91,20 +130,15 @@ export const LoginPage = () => {
       {/* Top Header */}
       <header className="w-full z-20 bg-[#0B0D12]/80 backdrop-blur-md border-b border-[#232B3E]">
         <div className="w-full max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
-          {/* Brand */}
           <div className="flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-lg bg-[#181D2A] border border-[#232B3E] flex items-center justify-center text-[#8B7CFF] shadow-[0_0_12px_rgba(139,124,255,0.25)]">
               <Sparkles className="w-4 h-4 text-[#8B7CFF]" />
             </div>
             <span className="font-bold text-base tracking-tight text-[#F1F5F9]">Cortex AI</span>
           </div>
-
-          <button
-            onClick={handleDemoAccess}
-            className="px-3.5 py-1.5 rounded-xl bg-[#181D2A] hover:bg-[#232B3E] text-[#56CFE1] border border-[#232B3E] hover:border-[#56CFE1]/40 text-xs font-medium transition-all active:scale-95 shadow-sm"
-          >
-            Instant Demo
-          </button>
+          <span className="text-[11px] text-[#94A3B8] hidden sm:inline">
+            Autonomous Multi-Agent Workspace
+          </span>
         </div>
       </header>
 
@@ -116,12 +150,12 @@ export const LoginPage = () => {
             <div className="absolute top-0 left-8 right-8 h-[1px] bg-gradient-to-r from-transparent via-[#8B7CFF] to-transparent" />
 
             {/* Card Header */}
-            <div className="text-center mb-6">
+            <div className="text-center mb-7">
               <div className="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-[#181D2A] border border-[#8B7CFF]/40 text-[#8B7CFF] shadow-[0_0_20px_-2px_rgba(139,124,255,0.25)] mb-3">
                 <Sparkles className="w-6 h-6 text-[#8B7CFF]" />
               </div>
-              <h1 className="text-2xl font-bold tracking-tight text-[#F1F5F9] mb-1">
-                Cortex AI
+              <h1 className="text-2xl font-bold tracking-tight text-[#F1F5F9] mb-1.5">
+                Welcome to Cortex AI
               </h1>
               <p className="text-xs text-[#94A3B8]">
                 Sign in with your Google account to access your workspace
@@ -130,19 +164,33 @@ export const LoginPage = () => {
 
             {/* Error Banner */}
             {error && (
-              <div className="mb-5 p-3 rounded-xl bg-red-500/10 border border-red-500/25 text-xs text-red-400 flex items-start gap-2">
-                <AlertCircle className="w-4 h-4 shrink-0 text-red-400 mt-0.5" />
-                <span className="flex-1">{error}</span>
+              <div className="mb-5 p-3.5 rounded-xl bg-red-500/10 border border-red-500/25 text-xs text-red-400 flex flex-col gap-2">
+                <div className="flex items-start gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0 text-red-400 mt-0.5" />
+                  <span className="flex-1">{error}</span>
+                </div>
+                {showRedirectFallback && (
+                  <button
+                    type="button"
+                    onClick={handleRedirectFallback}
+                    className="self-start ml-6 text-[11px] font-medium text-[#56CFE1] hover:underline"
+                  >
+                    Try redirect sign-in instead →
+                  </button>
+                )}
               </div>
             )}
 
-            {/* Google Sign-in (Backend Supported: POST /api/auth/login) */}
-            <div className="space-y-4">
-              <button
-                type="button"
-                onClick={handleGoogleLogin}
-                className="w-full h-12 px-4 rounded-xl bg-[#181D2A] hover:bg-[#232B3E] text-[#F1F5F9] border border-[#232B3E] hover:border-[#8B7CFF]/50 flex items-center justify-center gap-3 transition-all duration-150 text-xs font-semibold group active:scale-[0.98] shadow-md"
-              >
+            {/* Google Sign-in (POST /api/auth/login) */}
+            <button
+              type="button"
+              onClick={handleGoogleLogin}
+              disabled={loading}
+              className="w-full h-12 px-4 rounded-xl bg-[#181D2A] hover:bg-[#232B3E] text-[#F1F5F9] border border-[#232B3E] hover:border-[#8B7CFF]/50 flex items-center justify-center gap-3 transition-all duration-150 text-xs sm:text-sm font-semibold group active:scale-[0.98] disabled:opacity-60 disabled:cursor-not-allowed shadow-md cursor-pointer"
+            >
+              {loading ? (
+                <Loader2 className="w-4 h-4 animate-spin text-[#8B7CFF]" />
+              ) : (
                 <svg className="w-4 h-4 shrink-0 transition-transform group-hover:scale-105" viewBox="0 0 24 24">
                   <path
                     d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.8-2.4 3.65v3.05h3.9c2.28-2.1 3.645-5.2 3.645-9.14z"
@@ -161,27 +209,9 @@ export const LoginPage = () => {
                     fill="#EA4335"
                   />
                 </svg>
-                <span>Continue with Google</span>
-              </button>
-
-              <div className="relative flex items-center justify-center my-4">
-                <div className="absolute inset-0 flex items-center">
-                  <div className="w-full border-t border-[#232B3E]" />
-                </div>
-                <span className="relative px-3 bg-[#121620] sm:bg-[#1a1b21] text-[#94A3B8] text-[11px]">
-                  or evaluate instantly
-                </span>
-              </div>
-
-              <button
-                type="button"
-                onClick={handleDemoAccess}
-                className="w-full py-2.5 px-3.5 rounded-xl bg-[#181D2A] hover:bg-[#232B3E] border border-[#232B3E] hover:border-[#56CFE1]/40 text-[#56CFE1] flex items-center justify-center gap-2 text-xs font-semibold transition-all active:scale-[0.98]"
-              >
-                <span className="w-2 h-2 rounded-full bg-[#56CFE1] animate-pulse" />
-                <span>Enter Workspace Demo (Instant Access)</span>
-              </button>
-            </div>
+              )}
+              <span>{loading ? 'Signing in…' : 'Continue with Google'}</span>
+            </button>
           </div>
         </div>
       </main>

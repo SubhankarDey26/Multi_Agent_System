@@ -1,10 +1,9 @@
-import React, { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import {
   Menu,
   ChevronDown,
   LogOut,
-  User,
   Settings,
   Sparkles,
 } from 'lucide-react';
@@ -12,7 +11,14 @@ import { useAppStore } from '../../store/useAppStore';
 import ThemeToggle from '../common/ThemeToggle';
 
 export const Topbar = () => {
-  const { setMobileSidebarOpen, user, logoutUser, showToast, requestConfirm } = useAppStore();
+  const {
+    setMobileSidebarOpen,
+    user,
+    logoutUser,
+    showToast,
+    conversations,
+    currentConversationId,
+  } = useAppStore();
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -20,6 +26,9 @@ export const Topbar = () => {
   const userMenuRef = useRef(null);
 
   const isSettings = location.pathname.startsWith('/settings');
+  const activeConversation = conversations.find(
+    (c) => c._id === currentConversationId
+  );
 
   useEffect(() => {
     const handleClickOutside = (e) => {
@@ -62,8 +71,8 @@ export const Topbar = () => {
           <div className="flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-[#F1F5F9]">
             <span>{isSettings ? 'Settings' : 'Workspace'}</span>
             <span className="text-[#94A3B8] hidden sm:inline">/</span>
-            <span className="text-[#56CFE1] font-normal text-xs hidden sm:inline">
-              {isSettings ? 'Account & Session' : 'Cortex AI'}
+            <span className="text-[#56CFE1] font-normal text-xs hidden sm:inline truncate max-w-[260px]">
+              {isSettings ? 'Account & Session' : (activeConversation?.title || 'Cortex AI')}
             </span>
           </div>
         </div>
