@@ -66,8 +66,8 @@ export const MobileSidebar = () => {
     setMobileSidebarOpen(false);
     try {
       await fetchMessages(id);
-    } catch (err) {
-      console.warn('Could not fetch conversation messages:', err);
+    } catch {
+      // Preserves cached messages in Redux if backend get-messages returns 404/500
     }
   };
 

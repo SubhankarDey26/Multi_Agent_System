@@ -10,10 +10,16 @@ export const agentService = {
    * Returns the AI response text.
    */
   async sendPrompt(prompt, conversationId) {
-    const response = await api.post('/api/agent/chat', {
-      prompt,
-      conversationId,
-    });
+    const response = await api.post(
+      '/api/agent/chat',
+      {
+        prompt,
+        conversationId,
+      },
+      {
+        timeout: 30000,
+      }
+    );
 
     const data = response.data;
     if (typeof data === 'string') {

@@ -46,8 +46,8 @@ export const Sidebar = () => {
     navigate('/agent/chat');
     try {
       await fetchMessages(id);
-    } catch (err) {
-      console.warn('Could not fetch conversation messages:', err);
+    } catch {
+      // Preserves cached messages in Redux if backend get-messages returns 404/500
     }
   };
 

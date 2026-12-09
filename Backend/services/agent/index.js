@@ -1,7 +1,7 @@
 import express, { Router } from "express"
 import  connectToDb from "./config/db.js"
 import dotenv from "dotenv"
-import { router } from "./graph/router.js"
+import router from "./routes/agent.route.js"
 dotenv.config()
 
 

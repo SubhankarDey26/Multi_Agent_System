@@ -123,6 +123,7 @@ export const sendAgentPrompt = createAsyncThunk(
       dispatch(addMessage({ conversationId: activeConvId, message: userMessage }));
 
       // 3. Call backend Agent Service (/api/agent/chat)
+      // Note: agent.controller.js saves both user and assistant messages in Chat Service
       const aiResponse = await agentService.sendPrompt(prompt, activeConvId);
 
       const assistantMessage = {
@@ -134,14 +135,7 @@ export const sendAgentPrompt = createAsyncThunk(
       };
       dispatch(addMessage({ conversationId: activeConvId, message: assistantMessage }));
 
-      // 4. Persist assistant reply in Chat Service (agent.controller saves user prompt; frontend saves assistant reply)
-      try {
-        await chatService.saveMessage(activeConvId, 'assistant', assistantMessage.content);
-      } catch (saveErr) {
-        console.warn('Could not persist assistant message to Chat Service:', saveErr);
-      }
-
-      // 5. Auto-title conversation on first prompt if still "New Chat"
+      // 4. Auto-title conversation on first prompt if still "New Chat"
       const currentConv = getState().chat.conversations.find((c) => c._id === activeConvId);
       if (currentConv && (!currentConv.title || currentConv.title === 'New Chat')) {
         const autoTitle =
@@ -149,19 +143,22 @@ export const sendAgentPrompt = createAsyncThunk(
         dispatch(updateConversationTitleLocal({ id: activeConvId, title: autoTitle }));
         try {
           await chatService.updateConversation(activeConvId, autoTitle);
-        } catch (titleErr) {
-          console.warn('Could not update conversation title on backend:', titleErr);
+        } catch {
+          // Ignore if backend update-conversation route is not yet fixed
         }
       }
 
       return { conversationId: activeConvId, assistantMessage };
     } catch (err) {
+      const errorMsg =
+        err.code === 'ECONNABORTED'
+          ? 'Agent Service timed out (30s) without responding. Check Backend/services/agent/index.js routing.'
+          : err.response?.data?.message ||
+            err.message ||
+            'Failed to get response from Cortex AI Agent.';
       return rejectWithValue({
         conversationId: activeConvId,
-        message:
-          err.response?.data?.message ||
-          err.message ||
-          'Failed to get response from Cortex AI Agent.',
+        message: errorMsg,
       });
     }
   }

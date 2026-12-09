@@ -39,9 +39,11 @@ export  const getConversations=async(req,res)=>{
 export  const UpdateConversations=async(req,res)=>{
     try{
        const {id,title}=req.body
-        const conversation=await Conversation.findByIdAndUpdate(id,{
-            title
-        }).sort({updatedAt:-1})
+        const conversation=await Conversation.findByIdAndUpdate(
+            id,
+            { title },
+            { new: true }
+        )
         return res.status(200).json(conversation)
     
     }
@@ -75,9 +77,9 @@ export const saveMessage=async(req,res)=>{
 
 export const getMessage=async(req,res)=>{
     try{
-        const message=await Message.Find({
-            conversationId:req.params.ConversationId
-        }).sort({updatedAt:-1})
+        const message=await Message.find({
+            conversationId:req.params.conversationId
+        }).sort({createdAt:1})
         return res.status(200).json(message)
 
     }

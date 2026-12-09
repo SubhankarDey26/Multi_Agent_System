@@ -117,9 +117,7 @@ export const ChatWorkspace = () => {
   // Fetch messages from Chat Service whenever active conversation changes
   useEffect(() => {
     if (currentConversationId) {
-      fetchMessages(currentConversationId).catch((err) => {
-        console.warn('Fetch messages note:', err);
-      });
+      fetchMessages(currentConversationId).catch(() => {});
     }
   }, [currentConversationId]); // eslint-disable-line react-hooks/exhaustive-deps
 
