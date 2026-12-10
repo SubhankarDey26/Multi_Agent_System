@@ -1,0 +1,197 @@
+import { useState, useMemo } from 'react';
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
+import { Copy, Check, ExternalLink } from 'lucide-react';
+
+/**
+ * Normalizes LLM Markdown output before parsing:
+ * - Splits single-line collapsed GFM table rows (`| col | |---| | row |`) onto separate lines
+ * - Ensures a blank line precedes tables so remark-gfm always parses them
+ */
+function normalizeMarkdown(raw) {
+  if (!raw || typeof raw !== 'string') return '';
+
+  // Preserve fenced code blocks untouched
+  const segments = raw.split(/(```[\s\S]*?```)/g);
+
+  return segments
+    .map((segment, index) => {
+      if (index % 2 === 1) return segment;
+
+      return segment
+        .split('\n')
+        .map((line) => {
+          // If a single line contains a GFM table separator like `| |---|` or `| | 1 |`
+          if (/\|[ \t]+\|[-: ]+\|/.test(line) || (/^\s*\|/.test(line) && /\|\s+\|/.test(line))) {
+            return line.replace(/\|[ \t]+\|/g, '|\n|');
+          }
+          return line;
+        })
+        .join('\n')
+        .replace(/([^\n])\n(\|[^\n]+\|\n\|[-:| ]+\|)/g, '$1\n\n$2');
+    })
+    .join('');
+}
+
+const CodeBlock = ({ className, children, ...props }) => {
+  const [copied, setCopied] = useState(false);
+  const codeText = String(children || '').replace(/\n$/, '');
+  const isBlock = Boolean(className) || String(children || '').includes('\n');
+
+  if (!isBlock) {
+    return (
+      <code
+        className="px-1.5 py-0.5 rounded-md bg-[#0B0D12] text-[#60A5FA] text-[13px] font-mono border border-[#232B3E]"
+        {...props}
+      >
+        {children}
+      </code>
+    );
+  }
+
+  const handleCopy = () => {
+    navigator.clipboard?.writeText(codeText);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1500);
+  };
+
+  const langMatch = /language-(\w+)/.exec(className || '');
+  const lang = langMatch ? langMatch[1] : 'code';
+
+  return (
+    <div className="my-3.5 rounded-xl overflow-hidden border border-[#232B3E] bg-[#0B0D12] shadow-sm">
+      <div className="flex items-center justify-between px-3.5 py-2 bg-[#121620] border-b border-[#232B3E] text-[11px] text-[#94A3B8]">
+        <span className="font-mono uppercase tracking-wider text-[#94A3B8]">{lang}</span>
+        <button
+          type="button"
+          onClick={handleCopy}
+          className="flex items-center gap-1.5 hover:text-[#F1F5F9] transition-colors cursor-pointer"
+        >
+          {copied ? (
+            <>
+              <Check className="w-3.5 h-3.5 text-emerald-400" />
+              <span className="text-emerald-400">Copied</span>
+            </>
+          ) : (
+            <>
+              <Copy className="w-3.5 h-3.5" />
+              <span>Copy</span>
+            </>
+          )}
+        </button>
+      </div>
+      <pre className="p-4 overflow-x-auto text-[13px] font-mono text-[#E2E8F0] leading-relaxed">
+        <code className={className} {...props}>
+          {children}
+        </code>
+      </pre>
+    </div>
+  );
+};
+
+const MARKDOWN_COMPONENTS = {
+  // Unwrap <pre> so CodeBlock controls its own container styling cleanly
+  pre: ({ children }) => <>{children}</>,
+  code: CodeBlock,
+  h1: ({ children }) => (
+    <h1 className="text-lg sm:text-xl font-bold text-[#F8FAFC] mt-4 mb-2.5 pb-1.5 border-b border-[#232B3E] first:mt-0">
+      {children}
+    </h1>
+  ),
+  h2: ({ children }) => (
+    <h2 className="text-base sm:text-lg font-semibold text-[#F8FAFC] mt-4 mb-2 first:mt-0">
+      {children}
+    </h2>
+  ),
+  h3: ({ children }) => (
+    <h3 className="text-sm sm:text-base font-semibold text-[#E2E8F0] mt-3 mb-1.5 first:mt-0">
+      {children}
+    </h3>
+  ),
+  p: ({ children }) => (
+    <p className="my-2 leading-[1.7] text-[#E2E8F0] first:mt-0 last:mb-0">
+      {children}
+    </p>
+  ),
+  strong: ({ children }) => (
+    <strong className="font-semibold text-[#F8FAFC]">{children}</strong>
+  ),
+  em: ({ children }) => (
+    <em className="italic text-[#CBD5E1]">{children}</em>
+  ),
+  ul: ({ children }) => (
+    <ul className="list-disc pl-5 my-2.5 space-y-1.5 text-[#E2E8F0] marker:text-[#60A5FA]">
+      {children}
+    </ul>
+  ),
+  ol: ({ children }) => (
+    <ol className="list-decimal pl-5 my-2.5 space-y-1.5 text-[#E2E8F0] marker:text-[#60A5FA] marker:font-medium">
+      {children}
+    </ol>
+  ),
+  li: ({ children }) => <li className="leading-[1.65] pl-0.5">{children}</li>,
+  blockquote: ({ children }) => (
+    <blockquote className="border-l-2 border-[#3B82F6] bg-[#0E121B]/70 rounded-r-xl px-4 py-2.5 my-3 text-[#CBD5E1]">
+      {children}
+    </blockquote>
+  ),
+  hr: () => <hr className="my-4 border-[#232B3E]" />,
+  a: ({ href, children }) => (
+    <a
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="inline-flex items-center gap-1 text-[#60A5FA] hover:text-[#93C5FD] underline decoration-[#60A5FA]/50 hover:decoration-[#93C5FD] underline-offset-2 font-medium transition-colors break-all"
+    >
+      <span>{children}</span>
+      <ExternalLink className="w-3 h-3 shrink-0 opacity-80" />
+    </a>
+  ),
+  table: ({ children }) => (
+    <div className="my-3.5 w-full overflow-x-auto rounded-xl border border-[#232B3E] bg-[#0E121B] shadow-sm">
+      <table className="w-full border-collapse text-left text-xs sm:text-sm">
+        {children}
+      </table>
+    </div>
+  ),
+  thead: ({ children }) => (
+    <thead className="bg-[#141A28] border-b border-[#232B3E] text-[#F8FAFC] text-[11px] sm:text-xs uppercase tracking-wider">
+      {children}
+    </thead>
+  ),
+  tbody: ({ children }) => (
+    <tbody className="divide-y divide-[#232B3E]/70">{children}</tbody>
+  ),
+  tr: ({ children }) => (
+    <tr className="even:bg-[#111622]/60 hover:bg-[#1D2436]/60 transition-colors">
+      {children}
+    </tr>
+  ),
+  th: ({ children }) => (
+    <th className="px-3.5 py-2.5 font-semibold whitespace-nowrap">
+      {children}
+    </th>
+  ),
+  td: ({ children }) => (
+    <td className="px-3.5 py-2.5 text-[#E2E8F0] align-top">
+      {children}
+    </td>
+  ),
+};
+
+export const MarkdownRenderer = ({ content }) => {
+  const normalized = useMemo(() => normalizeMarkdown(content), [content]);
+
+  return (
+    <div className="max-w-none break-words text-sm sm:text-[15px]">
+      <ReactMarkdown
+        remarkPlugins={[remarkGfm]}
+        components={MARKDOWN_COMPONENTS}
+      >
+        {normalized}
+      </ReactMarkdown>
+    </div>
+  );
+};
+
+export default MarkdownRenderer;

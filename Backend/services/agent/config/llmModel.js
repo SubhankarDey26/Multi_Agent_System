@@ -6,6 +6,7 @@ dotenv.config()
 
 const groq = new ChatGroq({
     model: "openai/gpt-oss-120b",
+    apiKey:process.env.GROQ_API_KEY,
     temperature: 0
     // other params...
 })
@@ -14,6 +15,7 @@ const groq = new ChatGroq({
 
 const gemini = new ChatGoogleGenerativeAI({
     model: "gemini-3.5-flash-lite",
+    apiKey:process.env.GOOGLE_API_KEY,
     temperature: 0
     // other params...
 })

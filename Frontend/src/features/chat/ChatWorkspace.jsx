@@ -1,5 +1,4 @@
 import { useState, useRef, useEffect } from 'react';
-import ReactMarkdown from 'react-markdown';
 import {
   Sparkles,
   Bot,
@@ -19,6 +18,7 @@ import {
   Globe,
 } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
+import MarkdownRenderer from '../../components/chat/MarkdownRenderer';
 
 const AGENT_MODES = [
   { id: 'auto', label: 'Auto', icon: Zap, description: 'Router picks the best agent' },
@@ -54,105 +54,31 @@ function formatTimestamp(ts) {
   }
 }
 
-const CodeBlock = ({ inline, className, children, ...props }) => {
-  const [copied, setCopied] = useState(false);
-  const codeText = String(children || '').replace(/\n$/, '');
+const SearchImageCard = ({ item, index }) => {
+  const [failed, setFailed] = useState(false);
+  const imgUrl = typeof item === 'string' ? item : item?.url;
+  const description = typeof item === 'object' ? item?.description : '';
 
-  if (inline) {
-    return (
-      <code
-        className="px-1.5 py-0.5 rounded bg-[#0B0D12] text-[#56CFE1] text-[12px] font-mono border border-[#232B3E]"
-        {...props}
-      >
-        {children}
-      </code>
-    );
-  }
-
-  const handleCopy = () => {
-    navigator.clipboard?.writeText(codeText);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
-  };
-
-  const langMatch = /language-(\w+)/.exec(className || '');
-  const lang = langMatch ? langMatch[1] : 'code';
+  if (!imgUrl || failed) return null;
 
   return (
-    <div className="my-3 rounded-xl overflow-hidden border border-[#232B3E] bg-[#0B0D12]">
-      <div className="flex items-center justify-between px-3 py-1.5 bg-[#121620] border-b border-[#232B3E] text-[11px] text-[#94A3B8]">
-        <span className="font-mono uppercase tracking-wider">{lang}</span>
-        <button
-          type="button"
-          onClick={handleCopy}
-          className="flex items-center gap-1 hover:text-[#F1F5F9] transition-colors"
-        >
-          {copied ? (
-            <>
-              <Check className="w-3 h-3 text-emerald-400" />
-              <span className="text-emerald-400">Copied</span>
-            </>
-          ) : (
-            <>
-              <Copy className="w-3 h-3" />
-              <span>Copy</span>
-            </>
-          )}
-        </button>
-      </div>
-      <pre className="p-3.5 overflow-x-auto text-xs font-mono text-[#E2E8F0] leading-relaxed">
-        <code className={className} {...props}>
-          {children}
-        </code>
-      </pre>
-    </div>
-  );
-};
-
-const MARKDOWN_COMPONENTS = {
-  code: CodeBlock,
-  h1: ({ children }) => (
-    <h1 className="text-lg sm:text-xl font-bold text-[#F1F5F9] mt-3 mb-2 first:mt-0">
-      {children}
-    </h1>
-  ),
-  h2: ({ children }) => (
-    <h2 className="text-base sm:text-lg font-semibold text-[#F1F5F9] mt-3 mb-1.5 first:mt-0">
-      {children}
-    </h2>
-  ),
-  h3: ({ children }) => (
-    <h3 className="text-sm sm:text-base font-semibold text-[#E2E8F0] mt-2.5 mb-1 first:mt-0">
-      {children}
-    </h3>
-  ),
-  p: ({ children }) => (
-    <p className="my-1.5 leading-relaxed text-[#E2E8F0] first:mt-0 last:mb-0">
-      {children}
-    </p>
-  ),
-  ul: ({ children }) => (
-    <ul className="list-disc pl-5 my-2 space-y-1 text-[#E2E8F0]">{children}</ul>
-  ),
-  ol: ({ children }) => (
-    <ol className="list-decimal pl-5 my-2 space-y-1 text-[#E2E8F0]">{children}</ol>
-  ),
-  li: ({ children }) => <li className="leading-relaxed">{children}</li>,
-  blockquote: ({ children }) => (
-    <blockquote className="border-l-2 border-[#8B7CFF]/60 pl-3 my-2 text-[#94A3B8] italic">
-      {children}
-    </blockquote>
-  ),
-  a: ({ href, children }) => (
     <a
-      href={href}
+      href={imgUrl}
       target="_blank"
       rel="noopener noreferrer"
-      className="text-[#56CFE1] underline underline-offset-2 hover:text-[#7CE0EE]"
+      aria-label={description || `Visual ${index + 1}`}
+      title={description || 'Open image'}
+      className="block rounded-xl overflow-hidden border border-[#232B3E] bg-[#0B0D12] hover:border-[#60A5FA]/70 transition-all aspect-video group/img"
     >
-      {children}
+      <img
+        src={imgUrl}
+        alt=""
+        loading="lazy"
+        onError={() => setFailed(true)}
+        className="w-full h-full object-cover group-hover/img:scale-105 transition-transform duration-300"
+      />
     </a>
-  ),
+  );
 };
 
 export const ChatWorkspace = () => {
@@ -271,7 +197,7 @@ export const ChatWorkspace = () => {
               Welcome, {user?.name || 'Operator'}
             </h1>
             <p className="text-xs sm:text-sm text-[#94A3B8] max-w-md mb-8">
-              Ask a question or write code. Your prompt is routed automatically by the LangGraph multi-agent system.
+              Ask a question or choose a specialist agent below. In Auto mode, the LangGraph router selects the best agent automatically.
             </p>
 
             {/* Quick Start Prompts */}
@@ -327,18 +253,27 @@ export const ChatWorkspace = () => {
                     {isUser ? (
                       <p className="whitespace-pre-wrap">{msg.content}</p>
                     ) : (
-                      <div className="max-w-none break-words">
-                        <ReactMarkdown components={MARKDOWN_COMPONENTS}>
-                          {msg.content}
-                        </ReactMarkdown>
+                      <div className="space-y-3.5">
+                        {Array.isArray(msg.images) && msg.images.length > 0 && (
+                          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                            {msg.images.map((imgItem, imgIdx) => (
+                              <SearchImageCard
+                                key={`${msgKey}-img-${imgIdx}`}
+                                item={imgItem}
+                                index={imgIdx}
+                              />
+                            ))}
+                          </div>
+                        )}
+                        <MarkdownRenderer content={msg.content} />
                       </div>
                     )}
 
                     <div
-                      className={`flex items-center gap-2 mt-1.5 text-[10px] ${
+                      className={`flex items-center gap-2 mt-2 text-[10px] ${
                         isUser
                           ? 'text-black/60 justify-end'
-                          : 'text-[#94A3B8]/60 justify-between'
+                          : 'text-[#94A3B8]/70 justify-between'
                       }`}
                     >
                       <span>{formatTimestamp(msg.createdAt || msg.timestamp)}</span>

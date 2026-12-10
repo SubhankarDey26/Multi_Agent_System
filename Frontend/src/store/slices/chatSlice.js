@@ -126,13 +126,18 @@ export const sendAgentPrompt = createAsyncThunk(
 
       // 3. Call backend Agent Service (/api/agent/chat)
       // Note: agent.controller.js saves both user and assistant messages in Chat Service
-      const aiResponse = await agentService.sendPrompt(prompt, activeConvId, selectedAgent);
+      const { answer, images } = await agentService.sendPrompt(
+        prompt,
+        activeConvId,
+        selectedAgent
+      );
 
       const assistantMessage = {
         id: `assistant-${Date.now()}`,
         conversationId: activeConvId,
         role: 'assistant',
-        content: aiResponse || 'No response received from agent.',
+        content: answer || 'No response received from agent.',
+        images: Array.isArray(images) ? images : [],
         agent: selectedAgent,
         createdAt: new Date().toISOString(),
       };
