@@ -102,8 +102,9 @@ export const fetchMessages = createAsyncThunk(
  */
 export const sendAgentPrompt = createAsyncThunk(
   'chat/sendAgentPrompt',
-  async ({ prompt, conversationId }, { dispatch, getState, rejectWithValue }) => {
+  async ({ prompt, conversationId, agent }, { dispatch, getState, rejectWithValue }) => {
     let activeConvId = conversationId;
+    const selectedAgent = agent || getState().chat.activeAgent || 'auto';
 
     try {
       // 1. Ensure a backend conversation exists before invoking agent
@@ -118,19 +119,21 @@ export const sendAgentPrompt = createAsyncThunk(
         conversationId: activeConvId,
         role: 'user',
         content: prompt,
+        agent: selectedAgent,
         createdAt: new Date().toISOString(),
       };
       dispatch(addMessage({ conversationId: activeConvId, message: userMessage }));
 
       // 3. Call backend Agent Service (/api/agent/chat)
       // Note: agent.controller.js saves both user and assistant messages in Chat Service
-      const aiResponse = await agentService.sendPrompt(prompt, activeConvId);
+      const aiResponse = await agentService.sendPrompt(prompt, activeConvId, selectedAgent);
 
       const assistantMessage = {
         id: `assistant-${Date.now()}`,
         conversationId: activeConvId,
         role: 'assistant',
         content: aiResponse || 'No response received from agent.',
+        agent: selectedAgent,
         createdAt: new Date().toISOString(),
       };
       dispatch(addMessage({ conversationId: activeConvId, message: assistantMessage }));
@@ -167,6 +170,7 @@ export const sendAgentPrompt = createAsyncThunk(
 const initialState = {
   conversations: [],
   currentConversationId: getInitialTaskId(),
+  activeAgent: 'auto',
   messagesMap: getInitialMessages(),
   isLoadingConversations: false,
   isLoadingMessages: false,
@@ -178,6 +182,9 @@ export const chatSlice = createSlice({
   name: 'chat',
   initialState,
   reducers: {
+    setActiveAgent: (state, action) => {
+      state.activeAgent = action.payload || 'auto';
+    },
     setCurrentConversationId: (state, action) => {
       state.currentConversationId = action.payload;
       if (action.payload) {
@@ -313,6 +320,7 @@ export const chatSlice = createSlice({
 });
 
 export const {
+  setActiveAgent,
   setCurrentConversationId,
   addMessage,
   updateConversationTitleLocal,

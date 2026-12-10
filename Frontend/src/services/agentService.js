@@ -6,15 +6,16 @@ import api from '../../utils/axios.js';
 export const agentService = {
   /**
    * Send a user prompt to the LangGraph multi-agent router (/api/agent/chat).
-   * Backend automatically saves the user message and routes across agents.
+   * When agent === 'auto', backend router decides; otherwise passes the chosen agent.
    * Returns the AI response text.
    */
-  async sendPrompt(prompt, conversationId) {
+  async sendPrompt(prompt, conversationId, agent = 'auto') {
     const response = await api.post(
       '/api/agent/chat',
       {
         prompt,
         conversationId,
+        agent,
       },
       {
         timeout: 30000,

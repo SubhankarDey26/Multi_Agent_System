@@ -22,6 +22,7 @@ import {
   closeConfirm as closeConfirmAction,
 } from './slices/uiSlice';
 import {
+  setActiveAgent as setActiveAgentAction,
   setCurrentConversationId as setCurrentConversationIdAction,
   addMessage as addMessageAction,
   clearMessages as clearMessagesAction,
@@ -93,6 +94,7 @@ export const useAppStore = () => {
   // Chat selectors
   const conversations = useAppSelector((state) => state.chat.conversations);
   const currentConversationId = useAppSelector((state) => state.chat.currentConversationId);
+  const activeAgent = useAppSelector((state) => state.chat.activeAgent);
   const messagesMap = useAppSelector((state) => state.chat.messagesMap);
   const isLoadingConversations = useAppSelector((state) => state.chat.isLoadingConversations);
   const isLoadingMessages = useAppSelector((state) => state.chat.isLoadingMessages);
@@ -192,6 +194,13 @@ export const useAppStore = () => {
   );
 
   // Chat & Agent Actions
+  const setActiveAgent = useCallback(
+    (agent) => {
+      dispatch(setActiveAgentAction(agent));
+    },
+    [dispatch]
+  );
+
   const setCurrentConversationId = useCallback(
     (id) => {
       dispatch(setCurrentConversationIdAction(id));
@@ -222,8 +231,8 @@ export const useAppStore = () => {
   );
 
   const sendAgentPrompt = useCallback(
-    async (prompt, conversationId) => {
-      return await dispatch(sendAgentPromptThunk({ prompt, conversationId })).unwrap();
+    async (prompt, conversationId, agent) => {
+      return await dispatch(sendAgentPromptThunk({ prompt, conversationId, agent })).unwrap();
     },
     [dispatch]
   );
@@ -254,6 +263,7 @@ export const useAppStore = () => {
     confirmState,
     conversations,
     currentConversationId,
+    activeAgent,
     messagesMap,
     isLoadingConversations,
     isLoadingMessages,
@@ -278,6 +288,7 @@ export const useAppStore = () => {
     requestConfirm,
 
     // Chat & Agent Actions
+    setActiveAgent,
     setCurrentConversationId,
     fetchConversations,
     createNewConversation,

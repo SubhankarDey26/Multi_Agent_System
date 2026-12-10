@@ -1,6 +1,19 @@
 import { getModel } from "../config/llmModel.js";
 
+const VALID_AGENTS = new Set(["chat", "search", "coding", "pdf", "ppt", "vision"]);
+
 export const router = async (state) => {
+  const requested = typeof state.agent === "string" ? state.agent.trim().toLowerCase() : "auto";
+  const normalizedRequested = requested === "image" ? "vision" : requested;
+
+  // Bypass LLM routing when the user explicitly selected an agent
+  if (normalizedRequested && normalizedRequested !== "auto" && VALID_AGENTS.has(normalizedRequested)) {
+    return {
+      ...state,
+      agent: normalizedRequested,
+    };
+  }
+
   const llm = await getModel("router");
   const prompt = `You are an agent router.
     Available Agents:
@@ -55,8 +68,10 @@ export const router = async (state) => {
     ${state.prompt}
     `;
   const response = await llm.invoke(prompt);
+  const rawAgent = String(response.content || "").trim().toLowerCase().replace(/[^a-z]/g, "");
+  const normalized = rawAgent === "image" ? "vision" : rawAgent;
   return {
     ...state,
-    agent:response.content.trim().toLowerCase(),
+    agent: VALID_AGENTS.has(normalized) ? normalized : "chat",
   };
 };

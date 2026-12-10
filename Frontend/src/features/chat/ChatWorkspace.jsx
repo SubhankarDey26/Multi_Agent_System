@@ -12,8 +12,23 @@ import {
   Code2,
   MessageSquare,
   ArrowDown,
+  Zap,
+  FileText,
+  Presentation,
+  Image as ImageIcon,
+  Globe,
 } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
+
+const AGENT_MODES = [
+  { id: 'auto', label: 'Auto', icon: Zap, description: 'Router picks the best agent' },
+  { id: 'chat', label: 'Chat', icon: MessageSquare, description: 'General conversation & Q&A' },
+  { id: 'coding', label: 'Coding', icon: Code2, description: 'Code generation & debugging' },
+  { id: 'pdf', label: 'PDF', icon: FileText, description: 'PDF generation & document context' },
+  { id: 'ppt', label: 'PPT', icon: Presentation, description: 'Presentation slide decks' },
+  { id: 'vision', label: 'Image', icon: ImageIcon, description: 'Image generation & visuals' },
+  { id: 'search', label: 'Search', icon: Globe, description: 'Live web search & lookups' },
+];
 
 const STARTER_PROMPTS = [
   {
@@ -143,6 +158,8 @@ const MARKDOWN_COMPONENTS = {
 export const ChatWorkspace = () => {
   const {
     currentConversationId,
+    activeAgent,
+    setActiveAgent,
     messagesMap,
     isLoadingMessages,
     isSending,
@@ -152,6 +169,8 @@ export const ChatWorkspace = () => {
     showToast,
     user,
   } = useAppStore();
+
+  const activeMode = AGENT_MODES.find((m) => m.id === activeAgent) || AGENT_MODES[0];
 
   const messages = currentConversationId
     ? messagesMap[currentConversationId] || []
@@ -206,7 +225,7 @@ export const ChatWorkspace = () => {
 
     setInputValue('');
     try {
-      await sendAgentPrompt(trimmed, currentConversationId);
+      await sendAgentPrompt(trimmed, currentConversationId, activeAgent);
     } catch (err) {
       showToast(
         err?.message || 'Failed to get response from Cortex AI Agent.',
@@ -400,6 +419,31 @@ export const ChatWorkspace = () => {
           onSubmit={handleSend}
           className="max-w-4xl mx-auto relative rounded-2xl bg-[#121620] border border-[#232B3E] focus-within:border-[#8B7CFF]/60 shadow-lg transition-all"
         >
+          {/* Agent Selector Pills */}
+          <div className="flex items-center gap-2 overflow-x-auto px-3.5 pt-3 pb-1.5 border-b border-[#232B3E]/60">
+            {AGENT_MODES.map((mode) => {
+              const Icon = mode.icon;
+              const isSelected = activeAgent === mode.id;
+              return (
+                <button
+                  key={mode.id}
+                  type="button"
+                  onClick={() => setActiveAgent(mode.id)}
+                  disabled={isSending}
+                  title={mode.description}
+                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition-all shrink-0 border cursor-pointer disabled:opacity-60 ${
+                    isSelected
+                      ? 'bg-gradient-to-r from-[#7C5CFF] to-[#9B6DFF] text-white border-[#8B7CFF] shadow-[0_0_16px_rgba(139,124,255,0.4)]'
+                      : 'bg-[#181D2A] text-[#94A3B8] border-[#232B3E] hover:text-[#F1F5F9] hover:border-[#374361]'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5" />
+                  <span>{mode.label}</span>
+                </button>
+              );
+            })}
+          </div>
+
           <textarea
             ref={textareaRef}
             value={inputValue}
@@ -410,10 +454,14 @@ export const ChatWorkspace = () => {
                 handleSend(e);
               }
             }}
-            placeholder="Message Cortex AI..."
+            placeholder={
+              activeMode.id === 'auto'
+                ? 'Ask Anything...'
+                : `Message ${activeMode.label} Agent...`
+            }
             rows={1}
             disabled={isSending}
-            className="w-full min-h-[52px] max-h-[160px] px-4 pt-3.5 pb-11 bg-transparent text-xs sm:text-sm text-[#F1F5F9] placeholder:text-[#94A3B8]/50 focus:outline-none resize-none disabled:opacity-60"
+            className="w-full min-h-[52px] max-h-[160px] px-4 pt-3 pb-11 bg-transparent text-xs sm:text-sm text-[#F1F5F9] placeholder:text-[#94A3B8]/50 focus:outline-none resize-none disabled:opacity-60"
           />
 
           <div className="absolute bottom-2.5 right-3 flex items-center gap-2">
