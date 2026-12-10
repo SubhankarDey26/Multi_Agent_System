@@ -22,6 +22,7 @@ import {
 import { useAppStore } from '../../store/useAppStore';
 import MarkdownRenderer from '../../components/chat/MarkdownRenderer';
 import ArtifactPanel from '../../components/chat/ArtifactPanel';
+import { isPreviewableArtifact } from '../../components/chat/artifactUtils';
 
 const AGENT_MODES = [
   { id: 'auto', label: 'Auto', icon: Zap, description: 'Router picks the best agent' },
@@ -284,6 +285,7 @@ export const ChatWorkspace = () => {
                             .map((art, artIdx) => {
                               const isCurrentArtifact =
                                 hasArtifactOpen && activeArtifact?.id === art.id;
+                              const isWebPreview = isPreviewableArtifact(art.files);
                               return (
                                 <button
                                   key={`${msgKey}-art-${art.id || artIdx}`}
@@ -297,12 +299,18 @@ export const ChatWorkspace = () => {
                                 >
                                   <div className="flex items-center gap-3 min-w-0">
                                     <div className="w-9 h-9 rounded-lg bg-[#8B7CFF]/15 border border-[#8B7CFF]/30 flex items-center justify-center text-[#8B7CFF] shrink-0">
-                                      <Layers className="w-4 h-4" />
+                                      {isWebPreview ? (
+                                        <Layers className="w-4 h-4" />
+                                      ) : (
+                                        <Code2 className="w-4 h-4" />
+                                      )}
                                     </div>
                                     <div className="min-w-0">
                                       <div className="flex items-center gap-2">
                                         <span className="text-xs sm:text-sm font-semibold text-[#F1F5F9] truncate">
-                                          {art.type || 'Project'} Artifact
+                                          {isWebPreview
+                                            ? `${art.type || 'Project'} Preview`
+                                            : 'Generated Code'}
                                         </span>
                                         <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-[#181D2A] text-[#94A3B8] border border-[#232B3E]">
                                           {art.files.length}{' '}

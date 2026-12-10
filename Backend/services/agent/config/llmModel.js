@@ -8,8 +8,8 @@ dotenv.config()
 const groq = new ChatGroq({
     model: "openai/gpt-oss-120b",
     apiKey:process.env.GROQ_API_KEY,
-    temperature: 0
-    // other params...
+    temperature: 0,
+    maxTokens: 8192,
 })
 
 
@@ -28,7 +28,7 @@ const openRouter = process.env.OPENROUTER_API_KEY
       model: "deepseek/deepseek-chat",
       apiKey: process.env.OPENROUTER_API_KEY,
       temperature: 0,
-      maxTokens: 2500,
+      maxTokens: 8192,
     })
   : null;
 
