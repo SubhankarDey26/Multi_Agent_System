@@ -7,7 +7,7 @@ export const agentService = {
   /**
    * Send a user prompt to the LangGraph multi-agent router (/api/agent/chat).
    * When agent === 'auto', backend router decides; otherwise passes the chosen agent.
-   * Returns { answer, images }.
+   * Returns { answer, images, artifacts }.
    */
   async sendPrompt(prompt, conversationId, agent = 'auto') {
     const response = await api.post(
@@ -18,13 +18,13 @@ export const agentService = {
         agent,
       },
       {
-        timeout: 30000,
+        timeout: 90000,
       }
     );
 
     const data = response.data;
     if (typeof data === 'string') {
-      return { answer: data, images: [] };
+      return { answer: data, images: [], artifacts: [] };
     }
     if (data && typeof data === 'object') {
       const answer =
@@ -34,9 +34,18 @@ export const agentService = {
         data.message ??
         '';
       const images = Array.isArray(data.images) ? data.images : [];
-      return { answer, images };
+      const rawArtifacts = Array.isArray(data.artifacts) ? data.artifacts : [];
+      const artifacts = rawArtifacts.map((art) => ({
+        ...art,
+        files: Array.isArray(art?.files)
+          ? art.files
+          : Array.isArray(art?.Files)
+          ? art.Files
+          : [],
+      }));
+      return { answer, images, artifacts };
     }
-    return { answer: '', images: [] };
+    return { answer: '', images: [], artifacts: [] };
   },
 };
 

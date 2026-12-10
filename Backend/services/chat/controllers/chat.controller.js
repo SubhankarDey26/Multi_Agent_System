@@ -58,12 +58,13 @@ export  const UpdateConversations=async(req,res)=>{
 
 export const saveMessage=async(req,res)=>{
     try{
-        const {conversationId,role,content,images}=req.body
+        const {conversationId,role,content,images,artifacts}=req.body
         const message=await Message.create({
             conversationId,
             content,
             role,
-            images
+            images,
+            artifacts
         })
         return res.status(200).json(message)
 

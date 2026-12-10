@@ -126,11 +126,15 @@ export const sendAgentPrompt = createAsyncThunk(
 
       // 3. Call backend Agent Service (/api/agent/chat)
       // Note: agent.controller.js saves both user and assistant messages in Chat Service
-      const { answer, images } = await agentService.sendPrompt(
+      const { answer, images, artifacts } = await agentService.sendPrompt(
         prompt,
         activeConvId,
         selectedAgent
       );
+
+      const normalizedArtifacts = Array.isArray(artifacts)
+        ? artifacts.filter((a) => Array.isArray(a?.files) && a.files.length > 0)
+        : [];
 
       const assistantMessage = {
         id: `assistant-${Date.now()}`,
@@ -138,10 +142,18 @@ export const sendAgentPrompt = createAsyncThunk(
         role: 'assistant',
         content: answer || 'No response received from agent.',
         images: Array.isArray(images) ? images : [],
+        artifacts: normalizedArtifacts,
         agent: selectedAgent,
         createdAt: new Date().toISOString(),
       };
       dispatch(addMessage({ conversationId: activeConvId, message: assistantMessage }));
+
+      // Show Artifact Panel only when artifacts (CODE_GENERATION) are returned; hide otherwise
+      dispatch(
+        setActiveArtifact(
+          normalizedArtifacts.length > 0 ? normalizedArtifacts[0] : null
+        )
+      );
 
       // 4. Auto-title conversation on first prompt if still "New Chat"
       const currentConv = getState().chat.conversations.find((c) => c._id === activeConvId);
@@ -176,6 +188,7 @@ const initialState = {
   conversations: [],
   currentConversationId: getInitialTaskId(),
   activeAgent: 'auto',
+  activeArtifact: null,
   messagesMap: getInitialMessages(),
   isLoadingConversations: false,
   isLoadingMessages: false,
@@ -190,8 +203,15 @@ export const chatSlice = createSlice({
     setActiveAgent: (state, action) => {
       state.activeAgent = action.payload || 'auto';
     },
+    setActiveArtifact: (state, action) => {
+      state.activeArtifact = action.payload || null;
+    },
+    closeArtifactPanel: (state) => {
+      state.activeArtifact = null;
+    },
     setCurrentConversationId: (state, action) => {
       state.currentConversationId = action.payload;
+      state.activeArtifact = null;
       if (action.payload) {
         localStorage.setItem(TASK_ID_KEY, action.payload);
       } else {
@@ -227,6 +247,7 @@ export const chatSlice = createSlice({
     resetChatState: (state) => {
       state.conversations = [];
       state.currentConversationId = null;
+      state.activeArtifact = null;
       state.messagesMap = {};
       state.isLoadingConversations = false;
       state.isLoadingMessages = false;
@@ -269,6 +290,7 @@ export const chatSlice = createSlice({
             ...state.conversations.filter((c) => c._id !== conv._id),
           ];
           state.currentConversationId = conv._id;
+          state.activeArtifact = null;
           localStorage.setItem(TASK_ID_KEY, conv._id);
           if (!state.messagesMap[conv._id]) {
             state.messagesMap[conv._id] = [];
@@ -326,6 +348,8 @@ export const chatSlice = createSlice({
 
 export const {
   setActiveAgent,
+  setActiveArtifact,
+  closeArtifactPanel,
   setCurrentConversationId,
   addMessage,
   updateConversationTitleLocal,

@@ -23,6 +23,8 @@ import {
 } from './slices/uiSlice';
 import {
   setActiveAgent as setActiveAgentAction,
+  setActiveArtifact as setActiveArtifactAction,
+  closeArtifactPanel as closeArtifactPanelAction,
   setCurrentConversationId as setCurrentConversationIdAction,
   addMessage as addMessageAction,
   clearMessages as clearMessagesAction,
@@ -95,6 +97,7 @@ export const useAppStore = () => {
   const conversations = useAppSelector((state) => state.chat.conversations);
   const currentConversationId = useAppSelector((state) => state.chat.currentConversationId);
   const activeAgent = useAppSelector((state) => state.chat.activeAgent);
+  const activeArtifact = useAppSelector((state) => state.chat.activeArtifact);
   const messagesMap = useAppSelector((state) => state.chat.messagesMap);
   const isLoadingConversations = useAppSelector((state) => state.chat.isLoadingConversations);
   const isLoadingMessages = useAppSelector((state) => state.chat.isLoadingMessages);
@@ -201,6 +204,17 @@ export const useAppStore = () => {
     [dispatch]
   );
 
+  const setActiveArtifact = useCallback(
+    (artifact) => {
+      dispatch(setActiveArtifactAction(artifact));
+    },
+    [dispatch]
+  );
+
+  const closeArtifactPanel = useCallback(() => {
+    dispatch(closeArtifactPanelAction());
+  }, [dispatch]);
+
   const setCurrentConversationId = useCallback(
     (id) => {
       dispatch(setCurrentConversationIdAction(id));
@@ -264,6 +278,7 @@ export const useAppStore = () => {
     conversations,
     currentConversationId,
     activeAgent,
+    activeArtifact,
     messagesMap,
     isLoadingConversations,
     isLoadingMessages,
@@ -289,6 +304,8 @@ export const useAppStore = () => {
 
     // Chat & Agent Actions
     setActiveAgent,
+    setActiveArtifact,
+    closeArtifactPanel,
     setCurrentConversationId,
     fetchConversations,
     createNewConversation,

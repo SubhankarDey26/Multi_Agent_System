@@ -16,9 +16,12 @@ import {
   Presentation,
   Image as ImageIcon,
   Globe,
+  Layers,
+  ExternalLink,
 } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
 import MarkdownRenderer from '../../components/chat/MarkdownRenderer';
+import ArtifactPanel from '../../components/chat/ArtifactPanel';
 
 const AGENT_MODES = [
   { id: 'auto', label: 'Auto', icon: Zap, description: 'Router picks the best agent' },
@@ -86,6 +89,9 @@ export const ChatWorkspace = () => {
     currentConversationId,
     activeAgent,
     setActiveAgent,
+    activeArtifact,
+    setActiveArtifact,
+    closeArtifactPanel,
     messagesMap,
     isLoadingMessages,
     isSending,
@@ -171,10 +177,16 @@ export const ChatWorkspace = () => {
     setTimeout(() => setCopiedId(null), 1500);
   };
 
+  const hasArtifactOpen = Boolean(
+    activeArtifact && Array.isArray(activeArtifact.files) && activeArtifact.files.length > 0
+  );
+
   return (
-    <div className="flex-1 flex flex-col h-full min-h-0 relative bg-[#0B0D12] overflow-hidden">
-      {/* Background ambient lighting */}
-      <div className="absolute top-10 left-1/2 -translate-x-1/2 w-[600px] h-[300px] bg-[#8B7CFF]/5 rounded-full blur-[140px] pointer-events-none" />
+    <div className="flex-1 flex flex-row h-full min-h-0 relative bg-[#0B0D12] overflow-hidden">
+      {/* Left: Chat Column */}
+      <div className="flex-1 min-w-0 flex flex-col h-full min-h-0 relative overflow-hidden">
+        {/* Background ambient lighting */}
+        <div className="absolute top-10 left-1/2 -translate-x-1/2 w-[600px] h-[300px] bg-[#8B7CFF]/5 rounded-full blur-[140px] pointer-events-none" />
 
       {/* Scrollable Content & Messages Area */}
       <div
@@ -266,6 +278,57 @@ export const ChatWorkspace = () => {
                           </div>
                         )}
                         <MarkdownRenderer content={msg.content} />
+                        {Array.isArray(msg.artifacts) &&
+                          msg.artifacts
+                            .filter((art) => Array.isArray(art?.files) && art.files.length > 0)
+                            .map((art, artIdx) => {
+                              const isCurrentArtifact =
+                                hasArtifactOpen && activeArtifact?.id === art.id;
+                              return (
+                                <button
+                                  key={`${msgKey}-art-${art.id || artIdx}`}
+                                  type="button"
+                                  onClick={() => setActiveArtifact(art)}
+                                  className={`w-full flex items-center justify-between gap-3 p-3.5 rounded-xl border text-left transition-all cursor-pointer ${
+                                    isCurrentArtifact
+                                      ? 'bg-[#8B7CFF]/15 border-[#8B7CFF]/60 shadow-[0_0_16px_rgba(139,124,255,0.18)]'
+                                      : 'bg-[#121620] hover:bg-[#1E2434] border-[#232B3E] hover:border-[#8B7CFF]/50'
+                                  }`}
+                                >
+                                  <div className="flex items-center gap-3 min-w-0">
+                                    <div className="w-9 h-9 rounded-lg bg-[#8B7CFF]/15 border border-[#8B7CFF]/30 flex items-center justify-center text-[#8B7CFF] shrink-0">
+                                      <Layers className="w-4 h-4" />
+                                    </div>
+                                    <div className="min-w-0">
+                                      <div className="flex items-center gap-2">
+                                        <span className="text-xs sm:text-sm font-semibold text-[#F1F5F9] truncate">
+                                          {art.type || 'Project'} Artifact
+                                        </span>
+                                        <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-[#181D2A] text-[#94A3B8] border border-[#232B3E]">
+                                          {art.files.length}{' '}
+                                          {art.files.length === 1 ? 'file' : 'files'}
+                                        </span>
+                                      </div>
+                                      <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                                        {art.files.slice(0, 4).map((f, fIdx) => (
+                                          <span
+                                            key={`${f.name}-${fIdx}`}
+                                            className="text-[10px] font-mono text-[#60A5FA]"
+                                          >
+                                            {f.name}
+                                          </span>
+                                        ))}
+                                      </div>
+                                    </div>
+                                  </div>
+
+                                  <span className="flex items-center gap-1 text-xs font-medium text-[#8B7CFF] shrink-0">
+                                    <span>{isCurrentArtifact ? 'Viewing' : 'Open'}</span>
+                                    <ExternalLink className="w-3.5 h-3.5" />
+                                  </span>
+                                </button>
+                              );
+                            })}
                       </div>
                     )}
 
@@ -418,6 +481,16 @@ export const ChatWorkspace = () => {
           </div>
         </form>
       </div>
+      </div>
+
+      {/* Right: Conditional Artifact Panel (shown only when CODE_GENERATION produces artifacts) */}
+      {hasArtifactOpen && (
+        <ArtifactPanel
+          key={activeArtifact.id || 'artifact'}
+          artifact={activeArtifact}
+          onClose={closeArtifactPanel}
+        />
+      )}
     </div>
   );
 };

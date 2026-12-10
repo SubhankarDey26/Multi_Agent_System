@@ -1,6 +1,7 @@
 import dotenv from "dotenv"
 import { ChatGroq } from "@langchain/groq"
 import { ChatGoogleGenerativeAI } from "@langchain/google-genai"
+import { ChatOpenRouter } from "@langchain/openrouter";
 
 dotenv.config()
 
@@ -21,6 +22,17 @@ const gemini = new ChatGoogleGenerativeAI({
 })
 
 
+
+const openRouter = process.env.OPENROUTER_API_KEY
+  ? new ChatOpenRouter({
+      model: "deepseek/deepseek-chat",
+      apiKey: process.env.OPENROUTER_API_KEY,
+      temperature: 0,
+      maxTokens: 2500,
+    })
+  : null;
+
+
 export const getModel=async(agent)=>{
 
     switch (agent) {
@@ -29,7 +41,11 @@ export const getModel=async(agent)=>{
         case "search":
             return groq
         case "coding":
-            return gemini
+            if (!openRouter) {
+                console.warn("OPENROUTER_API_KEY not set — falling back coding agent to Groq");
+                return groq;
+            }
+            return openRouter
         default:
             return groq;
     }
