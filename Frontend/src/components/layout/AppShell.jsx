@@ -39,7 +39,7 @@ export const AppShell = () => {
   }
 
   return (
-    <div className="min-h-screen bg-[#0B0D12] text-[#F1F5F9] flex flex-col font-sans selection:bg-[#8B7CFF]/30 selection:text-white">
+    <div className="h-[100dvh] overflow-hidden bg-[#0B0D12] text-[#F1F5F9] flex flex-col font-sans selection:bg-[#8B7CFF]/30 selection:text-white">
       {/* Desktop Sidebar */}
       <Sidebar />
 
@@ -48,12 +48,12 @@ export const AppShell = () => {
 
       {/* Main Canvas */}
       <div
-        className={`flex-1 flex flex-col min-h-screen transition-all duration-300 ${
+        className={`flex-1 flex flex-col h-full min-h-0 transition-all duration-300 ${
           isSidebarCollapsed ? 'lg:ml-20' : 'lg:ml-72'
         }`}
       >
         <Topbar />
-        <main className="flex-1 flex flex-col relative w-full overflow-y-auto">
+        <main className="flex-1 flex flex-col min-h-0 relative w-full overflow-y-auto">
           <Outlet />
         </main>
       </div>

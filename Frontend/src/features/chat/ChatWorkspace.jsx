@@ -11,6 +11,7 @@ import {
   Check,
   Code2,
   MessageSquare,
+  ArrowDown,
 } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
 
@@ -93,6 +94,52 @@ const CodeBlock = ({ inline, className, children, ...props }) => {
   );
 };
 
+const MARKDOWN_COMPONENTS = {
+  code: CodeBlock,
+  h1: ({ children }) => (
+    <h1 className="text-lg sm:text-xl font-bold text-[#F1F5F9] mt-3 mb-2 first:mt-0">
+      {children}
+    </h1>
+  ),
+  h2: ({ children }) => (
+    <h2 className="text-base sm:text-lg font-semibold text-[#F1F5F9] mt-3 mb-1.5 first:mt-0">
+      {children}
+    </h2>
+  ),
+  h3: ({ children }) => (
+    <h3 className="text-sm sm:text-base font-semibold text-[#E2E8F0] mt-2.5 mb-1 first:mt-0">
+      {children}
+    </h3>
+  ),
+  p: ({ children }) => (
+    <p className="my-1.5 leading-relaxed text-[#E2E8F0] first:mt-0 last:mb-0">
+      {children}
+    </p>
+  ),
+  ul: ({ children }) => (
+    <ul className="list-disc pl-5 my-2 space-y-1 text-[#E2E8F0]">{children}</ul>
+  ),
+  ol: ({ children }) => (
+    <ol className="list-decimal pl-5 my-2 space-y-1 text-[#E2E8F0]">{children}</ol>
+  ),
+  li: ({ children }) => <li className="leading-relaxed">{children}</li>,
+  blockquote: ({ children }) => (
+    <blockquote className="border-l-2 border-[#8B7CFF]/60 pl-3 my-2 text-[#94A3B8] italic">
+      {children}
+    </blockquote>
+  ),
+  a: ({ href, children }) => (
+    <a
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="text-[#56CFE1] underline underline-offset-2 hover:text-[#7CE0EE]"
+    >
+      {children}
+    </a>
+  ),
+};
+
 export const ChatWorkspace = () => {
   const {
     currentConversationId,
@@ -112,7 +159,10 @@ export const ChatWorkspace = () => {
 
   const [inputValue, setInputValue] = useState('');
   const [copiedId, setCopiedId] = useState(null);
+  const [showScrollBottom, setShowScrollBottom] = useState(false);
+
   const scrollRef = useRef(null);
+  const textareaRef = useRef(null);
 
   // Fetch messages from Chat Service whenever active conversation changes
   useEffect(() => {
@@ -121,12 +171,34 @@ export const ChatWorkspace = () => {
     }
   }, [currentConversationId]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const scrollToBottom = (behavior = 'smooth') => {
+    if (scrollRef.current) {
+      scrollRef.current.scrollTo({
+        top: scrollRef.current.scrollHeight,
+        behavior,
+      });
+    }
+  };
+
   // Auto-scroll to latest message
   useEffect(() => {
-    if (scrollRef.current) {
-      scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
-    }
+    scrollToBottom('smooth');
   }, [messages.length, isSending]);
+
+  // Auto-resize composer textarea cleanly up to max height
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
+  }, [inputValue]);
+
+  const handleScroll = () => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    setShowScrollBottom(distanceFromBottom > 140);
+  };
 
   const submitPrompt = async (promptText) => {
     const trimmed = promptText.trim();
@@ -155,19 +227,23 @@ export const ChatWorkspace = () => {
   };
 
   return (
-    <div className="flex-1 flex flex-col h-[calc(100vh-4rem)] relative bg-[#0B0D12] overflow-hidden">
+    <div className="flex-1 flex flex-col h-full min-h-0 relative bg-[#0B0D12] overflow-hidden">
       {/* Background ambient lighting */}
       <div className="absolute top-10 left-1/2 -translate-x-1/2 w-[600px] h-[300px] bg-[#8B7CFF]/5 rounded-full blur-[140px] pointer-events-none" />
 
-      {/* Messages Canvas */}
-      <div ref={scrollRef} className="flex-1 overflow-y-auto px-4 sm:px-6 py-6 space-y-6">
+      {/* Scrollable Content & Messages Area */}
+      <div
+        ref={scrollRef}
+        onScroll={handleScroll}
+        className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 sm:px-6 py-6 space-y-6"
+      >
         {isLoadingMessages && messages.length === 0 ? (
           <div className="h-full flex items-center justify-center text-xs text-[#94A3B8] gap-2">
             <Loader2 className="w-4 h-4 animate-spin text-[#8B7CFF]" />
             <span>Loading conversation...</span>
           </div>
         ) : messages.length === 0 ? (
-          <div className="max-w-2xl mx-auto flex flex-col items-center justify-center text-center pt-10 sm:pt-16 pb-8">
+          <div className="max-w-2xl mx-auto flex flex-col items-center justify-center text-center pt-8 sm:pt-16 pb-8">
             <div className="w-14 h-14 rounded-2xl bg-[#181D2A] border border-[#232B3E] flex items-center justify-center text-[#8B7CFF] shadow-[0_0_24px_rgba(139,124,255,0.2)] mb-5">
               <Sparkles className="w-7 h-7" />
             </div>
@@ -204,7 +280,7 @@ export const ChatWorkspace = () => {
             </div>
           </div>
         ) : (
-          <div className="max-w-3xl mx-auto space-y-5">
+          <div className="max-w-4xl mx-auto space-y-6 pb-4">
             {messages.map((msg, idx) => {
               const msgKey = msg._id || msg.id || `msg-${idx}`;
               const isUser = msg.role === 'user';
@@ -212,18 +288,18 @@ export const ChatWorkspace = () => {
               return (
                 <div
                   key={msgKey}
-                  className={`flex gap-3 text-xs sm:text-sm ${
+                  className={`flex gap-3.5 text-sm sm:text-[15px] ${
                     isUser ? 'justify-end' : 'justify-start'
                   }`}
                 >
                   {!isUser && (
-                    <div className="w-7 h-7 rounded-lg bg-[#181D2A] border border-[#8B7CFF]/30 flex items-center justify-center text-[#8B7CFF] shrink-0 mt-0.5">
+                    <div className="w-8 h-8 rounded-lg bg-[#181D2A] border border-[#8B7CFF]/30 flex items-center justify-center text-[#8B7CFF] shrink-0 mt-0.5">
                       <Bot className="w-4 h-4" />
                     </div>
                   )}
 
                   <div
-                    className={`max-w-[85%] sm:max-w-[80%] rounded-2xl px-4 py-3 leading-relaxed group relative ${
+                    className={`max-w-[88%] sm:max-w-[84%] rounded-2xl px-5 py-3.5 leading-relaxed group relative ${
                       isUser
                         ? 'bg-[#8B7CFF] text-[#0B0D12] font-medium rounded-tr-sm shadow-md'
                         : 'bg-[#181D2A] border border-[#232B3E] text-[#F1F5F9] rounded-tl-sm'
@@ -232,12 +308,8 @@ export const ChatWorkspace = () => {
                     {isUser ? (
                       <p className="whitespace-pre-wrap">{msg.content}</p>
                     ) : (
-                      <div className="prose prose-invert prose-sm max-w-none prose-p:my-1.5 prose-ul:my-2 prose-ol:my-2 prose-headings:text-[#F1F5F9] prose-a:text-[#56CFE1]">
-                        <ReactMarkdown
-                          components={{
-                            code: CodeBlock,
-                          }}
-                        >
+                      <div className="max-w-none break-words">
+                        <ReactMarkdown components={MARKDOWN_COMPONENTS}>
                           {msg.content}
                         </ReactMarkdown>
                       </div>
@@ -269,7 +341,7 @@ export const ChatWorkspace = () => {
                   </div>
 
                   {isUser && (
-                    <div className="w-7 h-7 rounded-lg bg-[#8B7CFF]/20 border border-[#8B7CFF]/40 flex items-center justify-center text-[#8B7CFF] shrink-0 mt-0.5 overflow-hidden">
+                    <div className="w-8 h-8 rounded-lg bg-[#8B7CFF]/20 border border-[#8B7CFF]/40 flex items-center justify-center text-[#8B7CFF] shrink-0 mt-0.5 overflow-hidden">
                       {user?.photoURL || user?.avatar ? (
                         <img
                           src={user.photoURL || user.avatar}
@@ -286,12 +358,12 @@ export const ChatWorkspace = () => {
             })}
 
             {isSending && (
-              <div className="flex gap-3 text-xs sm:text-sm justify-start">
-                <div className="w-7 h-7 rounded-lg bg-[#181D2A] border border-[#8B7CFF]/30 flex items-center justify-center text-[#8B7CFF] shrink-0 mt-0.5">
+              <div className="flex gap-3.5 text-sm sm:text-[15px] justify-start">
+                <div className="w-8 h-8 rounded-lg bg-[#181D2A] border border-[#8B7CFF]/30 flex items-center justify-center text-[#8B7CFF] shrink-0 mt-0.5">
                   <Bot className="w-4 h-4" />
                 </div>
-                <div className="rounded-2xl rounded-tl-sm px-4 py-3 bg-[#181D2A] border border-[#232B3E] text-[#94A3B8] flex items-center gap-2">
-                  <Loader2 className="w-3.5 h-3.5 animate-spin text-[#8B7CFF]" />
+                <div className="rounded-2xl rounded-tl-sm px-5 py-3.5 bg-[#181D2A] border border-[#232B3E] text-[#94A3B8] flex items-center gap-2">
+                  <Loader2 className="w-4 h-4 animate-spin text-[#8B7CFF]" />
                   <span>Cortex AI is thinking…</span>
                 </div>
               </div>
@@ -300,23 +372,36 @@ export const ChatWorkspace = () => {
         )}
       </div>
 
-      {/* Error Notice */}
-      {chatError && (
-        <div className="px-4 sm:px-6 pb-2">
-          <div className="max-w-3xl mx-auto p-2.5 rounded-xl bg-red-500/10 border border-red-500/25 text-xs text-red-400 flex items-center gap-2">
-            <AlertCircle className="w-4 h-4 shrink-0" />
-            <span className="truncate">{chatError}</span>
-          </div>
+      {/* Floating Scroll-to-Bottom Button */}
+      {showScrollBottom && messages.length > 0 && (
+        <div className="relative z-20 flex justify-center pointer-events-none">
+          <button
+            type="button"
+            onClick={() => scrollToBottom('smooth')}
+            className="pointer-events-auto -mt-12 mb-2 px-3 py-1.5 rounded-full bg-[#181D2A]/95 hover:bg-[#232B3E] border border-[#232B3E] hover:border-[#8B7CFF]/50 text-[#F1F5F9] shadow-lg flex items-center gap-1.5 text-xs transition-all backdrop-blur-md"
+            title="Scroll to latest message"
+          >
+            <ArrowDown className="w-3.5 h-3.5 text-[#8B7CFF]" />
+            <span>Jump to latest</span>
+          </button>
         </div>
       )}
 
-      {/* Input Composer */}
-      <div className="p-4 sm:p-6 border-t border-[#232B3E] bg-[#0E1118]/80 backdrop-blur-md">
+      {/* Sticky Bottom Chat Composer Area */}
+      <div className="shrink-0 sticky bottom-0 z-20 border-t border-[#232B3E] bg-[#0E1118]/90 backdrop-blur-md px-4 sm:px-6 pt-2.5 pb-3.5 sm:py-3.5">
+        {chatError && (
+          <div className="max-w-4xl mx-auto mb-2.5 p-2.5 rounded-xl bg-red-500/10 border border-red-500/25 text-xs text-red-400 flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            <span className="truncate">{chatError}</span>
+          </div>
+        )}
+
         <form
           onSubmit={handleSend}
-          className="max-w-3xl mx-auto relative rounded-2xl bg-[#121620] border border-[#232B3E] focus-within:border-[#8B7CFF]/60 shadow-lg transition-all"
+          className="max-w-4xl mx-auto relative rounded-2xl bg-[#121620] border border-[#232B3E] focus-within:border-[#8B7CFF]/60 shadow-lg transition-all"
         >
           <textarea
+            ref={textareaRef}
             value={inputValue}
             onChange={(e) => setInputValue(e.target.value)}
             onKeyDown={(e) => {
@@ -326,9 +411,9 @@ export const ChatWorkspace = () => {
               }
             }}
             placeholder="Message Cortex AI..."
-            rows={2}
+            rows={1}
             disabled={isSending}
-            className="w-full px-4 pt-3.5 pb-12 bg-transparent text-xs sm:text-sm text-[#F1F5F9] placeholder:text-[#94A3B8]/50 focus:outline-none resize-none disabled:opacity-60"
+            className="w-full min-h-[52px] max-h-[160px] px-4 pt-3.5 pb-11 bg-transparent text-xs sm:text-sm text-[#F1F5F9] placeholder:text-[#94A3B8]/50 focus:outline-none resize-none disabled:opacity-60"
           />
 
           <div className="absolute bottom-2.5 right-3 flex items-center gap-2">
