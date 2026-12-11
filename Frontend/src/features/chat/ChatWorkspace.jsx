@@ -389,7 +389,11 @@ export const ChatWorkspace = () => {
                 </div>
                 <div className="rounded-2xl rounded-tl-sm px-5 py-3.5 bg-[#181D2A] border border-[#232B3E] text-[#94A3B8] flex items-center gap-2">
                   <Loader2 className="w-4 h-4 animate-spin text-[#8B7CFF]" />
-                  <span>Cortex AI is thinking…</span>
+                  <span>
+                    {activeAgent === 'vision'
+                      ? 'Generating image & uploading to S3…'
+                      : 'Cortex AI is thinking…'}
+                  </span>
                 </div>
               </div>
             )}

@@ -1,10 +1,12 @@
 import { useState, useMemo } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { Copy, Check, ExternalLink } from 'lucide-react';
+import { Copy, Check, ExternalLink, Download, ImageOff } from 'lucide-react';
 
 /**
- * Normalizes LLM Markdown output before parsing:
+ * Normalizes LLM / backend Markdown output before parsing:
+ * - Strips accidental uniform template-literal indentation (4+ spaces that would trigger code blocks)
+ * - Fixes `[Label] (url)` spacing into valid `[Label](url)` Markdown links
  * - Splits single-line collapsed GFM table rows (`| col | |---| | row |`) onto separate lines
  * - Ensures a blank line precedes tables so remark-gfm always parses them
  */
@@ -18,20 +20,99 @@ function normalizeMarkdown(raw) {
     .map((segment, index) => {
       if (index % 2 === 1) return segment;
 
-      return segment
-        .split('\n')
-        .map((line) => {
-          // If a single line contains a GFM table separator like `| |---|` or `| | 1 |`
-          if (/\|[ \t]+\|[-: ]+\|/.test(line) || (/^\s*\|/.test(line) && /\|\s+\|/.test(line))) {
-            return line.replace(/\|[ \t]+\|/g, '|\n|');
-          }
-          return line;
-        })
+      const lines = segment.split('\n');
+
+      // Find minimum indentation across non-empty lines so backend template literals dedent cleanly
+      const nonEmptyIndents = lines
+        .filter((l) => l.trim().length > 0)
+        .map((l) => l.match(/^[ \t]*/)[0].length);
+      const minIndent = nonEmptyIndents.length > 0 ? Math.min(...nonEmptyIndents) : 0;
+
+      const normalizedLines = lines.map((line) => {
+        let out = minIndent > 0 ? line.slice(minIndent) : line;
+
+        // If a single line still has >=4 leading spaces (e.g. first line unindented, rest indented in a template string)
+        // and isn't a nested list item, trim leading spaces before Markdown syntax (![, [, #, |, etc.)
+        if (/^[ \t]{4,}/.test(out) && !/^[ \t]+(?:[-*+]|\d+\.)\s/.test(out)) {
+          out = out.trimStart();
+        }
+
+        // Fix space between link text and URL: `[DownloadImage] (https://...)` -> `[DownloadImage](https://...)`
+        out = out.replace(/(!?\[[^\]]+\])\s+\((https?:\/\/[^)\s]+)\)/g, '$1($2)');
+
+        // Split collapsed single-line GFM tables
+        if (/\|[ \t]+\|[-: ]+\|/.test(out) || (/^\s*\|/.test(out) && /\|\s+\|/.test(out))) {
+          out = out.replace(/\|[ \t]+\|/g, '|\n|');
+        }
+
+        return out;
+      });
+
+      return normalizedLines
         .join('\n')
         .replace(/([^\n])\n(\|[^\n]+\|\n\|[-:| ]+\|)/g, '$1\n\n$2');
     })
     .join('');
 }
+
+const MarkdownImage = ({ src, alt }) => {
+  const [failed, setFailed] = useState(false);
+
+  if (!src) return null;
+
+  if (failed) {
+    return (
+      <div className="my-3 flex items-center gap-2.5 px-4 py-3 rounded-xl border border-[#232B3E] bg-[#0E121B] text-xs text-[#94A3B8]">
+        <ImageOff className="w-4 h-4 text-amber-400 shrink-0" />
+        <span>Image unavailable or pre-signed S3 link has expired.</span>
+      </div>
+    );
+  }
+
+  return (
+    <div className="my-3 rounded-2xl overflow-hidden border border-[#232B3E] bg-[#0B0D12] shadow-lg max-w-lg group/s3img">
+      <a
+        href={src}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="block relative overflow-hidden bg-[#080A0E]"
+        title="Open full-size image"
+      >
+        <img
+          src={src}
+          alt={alt || 'Generated image'}
+          loading="lazy"
+          onError={() => setFailed(true)}
+          className="w-full h-auto max-h-[420px] object-contain mx-auto transition-transform duration-300 group-hover/s3img:scale-[1.01]"
+        />
+      </a>
+      <div className="flex items-center justify-between gap-2 px-3.5 py-2 bg-[#121620] border-t border-[#232B3E] text-[11px] text-[#94A3B8]">
+        <span className="truncate">{alt || 'Generated Image'}</span>
+        <div className="flex items-center gap-3 shrink-0">
+          <a
+            href={src}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1 text-[#60A5FA] hover:text-[#93C5FD] transition-colors font-medium"
+          >
+            <ExternalLink className="w-3 h-3" />
+            <span>Open</span>
+          </a>
+          <a
+            href={src}
+            download="generated-image.png"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1 text-[#60A5FA] hover:text-[#93C5FD] transition-colors font-medium"
+          >
+            <Download className="w-3 h-3" />
+            <span>Download</span>
+          </a>
+        </div>
+      </div>
+    </div>
+  );
+};
 
 const CodeBlock = ({ className, children, ...props }) => {
   const [copied, setCopied] = useState(false);
@@ -93,6 +174,7 @@ const MARKDOWN_COMPONENTS = {
   // Unwrap <pre> so CodeBlock controls its own container styling cleanly
   pre: ({ children }) => <>{children}</>,
   code: CodeBlock,
+  img: MarkdownImage,
   h1: ({ children }) => (
     <h1 className="text-lg sm:text-xl font-bold text-[#F8FAFC] mt-4 mb-2.5 pb-1.5 border-b border-[#232B3E] first:mt-0">
       {children}
@@ -109,9 +191,9 @@ const MARKDOWN_COMPONENTS = {
     </h3>
   ),
   p: ({ children }) => (
-    <p className="my-2 leading-[1.7] text-[#E2E8F0] first:mt-0 last:mb-0">
+    <div className="my-2 leading-[1.7] text-[#E2E8F0] first:mt-0 last:mb-0">
       {children}
-    </p>
+    </div>
   ),
   strong: ({ children }) => (
     <strong className="font-semibold text-[#F8FAFC]">{children}</strong>
