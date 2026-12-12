@@ -37,15 +37,33 @@ const AGENT_MODES = [
 const STARTER_PROMPTS = [
   {
     icon: MessageSquare,
+    agent: 'auto',
     title: 'Explain a concept',
     prompt: 'Explain how Redis session authentication works in microservices.',
   },
   {
     icon: Code2,
+    agent: 'coding',
     title: 'Write or debug code',
     prompt: 'Write a clean React custom hook for debouncing API search requests.',
   },
+  {
+    icon: FileText,
+    agent: 'pdf',
+    title: 'Generate a PDF',
+    prompt: 'Create a structured PDF guide on Microservices Architecture best practices.',
+  },
 ];
+
+const AGENT_PLACEHOLDERS = {
+  auto: 'Ask Anything...',
+  chat: 'Message Chat Agent...',
+  coding: 'Ask a coding question or describe a project to build...',
+  pdf: 'Describe the PDF document you want to generate...',
+  ppt: 'Describe the presentation deck you want to create...',
+  vision: 'Describe the image you want to generate...',
+  search: 'Search the web for current information...',
+};
 
 function formatTimestamp(ts) {
   if (!ts) return '';
@@ -152,13 +170,18 @@ export const ChatWorkspace = () => {
     setShowScrollBottom(distanceFromBottom > 140);
   };
 
-  const submitPrompt = async (promptText) => {
+  const submitPrompt = async (promptText, overrideAgent) => {
     const trimmed = promptText.trim();
     if (!trimmed || isSending) return;
 
+    const targetAgent = overrideAgent || activeAgent;
+    if (overrideAgent) {
+      setActiveAgent(overrideAgent);
+    }
+
     setInputValue('');
     try {
-      await sendAgentPrompt(trimmed, currentConversationId, activeAgent);
+      await sendAgentPrompt(trimmed, currentConversationId, targetAgent);
     } catch (err) {
       showToast(
         err?.message || 'Failed to get response from Cortex AI Agent.',
@@ -214,16 +237,16 @@ export const ChatWorkspace = () => {
             </p>
 
             {/* Quick Start Prompts */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 w-full max-w-xl">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 w-full max-w-2xl">
               {STARTER_PROMPTS.map((item) => {
                 const Icon = item.icon;
                 return (
                   <button
                     key={item.title}
                     type="button"
-                    onClick={() => submitPrompt(item.prompt)}
+                    onClick={() => submitPrompt(item.prompt, item.agent)}
                     disabled={isSending}
-                    className="p-4 rounded-2xl bg-[#121620] hover:bg-[#181D2A] border border-[#232B3E] hover:border-[#8B7CFF]/40 text-left transition-all group disabled:opacity-50"
+                    className="p-4 rounded-2xl bg-[#121620] hover:bg-[#181D2A] border border-[#232B3E] hover:border-[#8B7CFF]/40 text-left transition-all group disabled:opacity-50 cursor-pointer"
                   >
                     <div className="flex items-center gap-2 text-xs font-semibold text-[#F1F5F9] mb-1.5">
                       <Icon className="w-4 h-4 text-[#8B7CFF] group-hover:scale-105 transition-transform" />
@@ -392,6 +415,8 @@ export const ChatWorkspace = () => {
                   <span>
                     {activeAgent === 'vision'
                       ? 'Generating image & uploading to S3…'
+                      : activeAgent === 'pdf'
+                      ? 'Generating PDF & uploading to S3…'
                       : 'Cortex AI is thinking…'}
                   </span>
                 </div>
@@ -465,9 +490,7 @@ export const ChatWorkspace = () => {
               }
             }}
             placeholder={
-              activeMode.id === 'auto'
-                ? 'Ask Anything...'
-                : `Message ${activeMode.label} Agent...`
+              AGENT_PLACEHOLDERS[activeMode.id] || `Message ${activeMode.label} Agent...`
             }
             rows={1}
             disabled={isSending}

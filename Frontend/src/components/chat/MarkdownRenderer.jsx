@@ -1,7 +1,16 @@
 import { useState, useMemo } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { Copy, Check, ExternalLink, Download, ImageOff } from 'lucide-react';
+import {
+  Copy,
+  Check,
+  ExternalLink,
+  Download,
+  ImageOff,
+  FileText,
+  Eye,
+  EyeOff,
+} from 'lucide-react';
 
 /**
  * Normalizes LLM / backend Markdown output before parsing:
@@ -114,6 +123,88 @@ const MarkdownImage = ({ src, alt }) => {
   );
 };
 
+const MarkdownPdfCard = ({ href, label }) => {
+  const [showPreview, setShowPreview] = useState(false);
+
+  return (
+    <div className="my-3 rounded-2xl overflow-hidden border border-[#232B3E] bg-[#121620] shadow-lg max-w-xl">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="w-10 h-10 rounded-xl bg-rose-500/15 border border-rose-500/30 flex items-center justify-center text-rose-400 shrink-0">
+            <FileText className="w-5 h-5" />
+          </div>
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <span className="text-xs sm:text-sm font-semibold text-[#F1F5F9] truncate">
+                Generated PDF Document
+              </span>
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 shrink-0">
+                PDF
+              </span>
+            </div>
+            <p className="text-[11px] text-[#94A3B8] truncate">
+              Stored on S3 • Pre-signed link valid for 24 hours
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setShowPreview((prev) => !prev)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#181D2A] hover:bg-[#232B3E] text-[#F1F5F9] border border-[#232B3E] text-xs font-medium transition-colors cursor-pointer"
+          >
+            {showPreview ? (
+              <>
+                <EyeOff className="w-3.5 h-3.5 text-[#94A3B8]" />
+                <span>Hide</span>
+              </>
+            ) : (
+              <>
+                <Eye className="w-3.5 h-3.5 text-[#8B7CFF]" />
+                <span>Preview</span>
+              </>
+            )}
+          </button>
+
+          <a
+            href={href}
+            download="document.pdf"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#2563EB]/20 hover:bg-[#2563EB]/30 text-[#60A5FA] hover:text-[#93C5FD] border border-[#3B82F6]/40 text-xs font-semibold transition-colors"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>{label || 'Download PDF'}</span>
+          </a>
+        </div>
+      </div>
+
+      {showPreview && (
+        <div className="border-t border-[#232B3E] bg-[#080A0E]">
+          <div className="flex items-center justify-between px-3.5 py-2 bg-[#0E1118] border-b border-[#232B3E] text-[11px] text-[#94A3B8]">
+            <span>PDF Document Preview</span>
+            <a
+              href={href}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 text-[#60A5FA] hover:text-[#93C5FD] font-medium"
+            >
+              <span>Open in new tab</span>
+              <ExternalLink className="w-3 h-3" />
+            </a>
+          </div>
+          <iframe
+            title="Generated PDF Preview"
+            src={href}
+            className="w-full h-[420px] border-0 bg-[#11141B]"
+          />
+        </div>
+      )}
+    </div>
+  );
+};
+
 const CodeBlock = ({ className, children, ...props }) => {
   const [copied, setCopied] = useState(false);
   const codeText = String(children || '').replace(/\n$/, '');
@@ -218,17 +309,33 @@ const MARKDOWN_COMPONENTS = {
     </blockquote>
   ),
   hr: () => <hr className="my-4 border-[#232B3E]" />,
-  a: ({ href, children }) => (
-    <a
-      href={href}
-      target="_blank"
-      rel="noopener noreferrer"
-      className="inline-flex items-center gap-1 text-[#60A5FA] hover:text-[#93C5FD] underline decoration-[#60A5FA]/50 hover:decoration-[#93C5FD] underline-offset-2 font-medium transition-colors break-all"
-    >
-      <span>{children}</span>
-      <ExternalLink className="w-3 h-3 shrink-0 opacity-80" />
-    </a>
-  ),
+  a: ({ href, children }) => {
+    const labelText =
+      typeof children === 'string'
+        ? children
+        : Array.isArray(children)
+        ? children.map((c) => (typeof c === 'string' ? c : '')).join('')
+        : '';
+    const isPdfLink =
+      Boolean(href) &&
+      (/download\s*pdf/i.test(labelText) || /\.pdf(\?|$)/i.test(href));
+
+    if (isPdfLink) {
+      return <MarkdownPdfCard href={href} label={labelText.trim() || 'Download PDF'} />;
+    }
+
+    return (
+      <a
+        href={href}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="inline-flex items-center gap-1 text-[#60A5FA] hover:text-[#93C5FD] underline decoration-[#60A5FA]/50 hover:decoration-[#93C5FD] underline-offset-2 font-medium transition-colors break-all"
+      >
+        <span>{children}</span>
+        <ExternalLink className="w-3 h-3 shrink-0 opacity-80" />
+      </a>
+    );
+  },
   table: ({ children }) => (
     <div className="my-3.5 w-full overflow-x-auto rounded-xl border border-[#232B3E] bg-[#0E121B] shadow-sm">
       <table className="w-full border-collapse text-left text-xs sm:text-sm">
