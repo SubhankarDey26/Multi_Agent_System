@@ -8,6 +8,7 @@ import {
   Download,
   ImageOff,
   FileText,
+  Presentation,
   Eye,
   EyeOff,
 } from 'lucide-react';
@@ -123,23 +124,51 @@ const MarkdownImage = ({ src, alt }) => {
   );
 };
 
-const MarkdownPdfCard = ({ href, label }) => {
+const DOCUMENT_CARD_META = {
+  pdf: {
+    Icon: FileText,
+    iconBg: 'bg-rose-500/15 border-rose-500/30 text-rose-400',
+    title: 'Generated PDF Document',
+    badge: 'PDF',
+    previewLabel: 'PDF Document Preview',
+    downloadName: 'document.pdf',
+    defaultDownloadText: 'Download PDF',
+    getPreviewSrc: (href) => href,
+  },
+  ppt: {
+    Icon: Presentation,
+    iconBg: 'bg-amber-500/15 border-amber-500/30 text-amber-400',
+    title: 'Generated PowerPoint Deck',
+    badge: 'PPTX',
+    previewLabel: 'PowerPoint Slide Preview (Office Web Viewer)',
+    downloadName: 'presentation.pptx',
+    defaultDownloadText: 'Download PPT',
+    getPreviewSrc: (href) =>
+      `https://view.officeapps.live.com/op/embed.aspx?src=${encodeURIComponent(href)}`,
+  },
+};
+
+const MarkdownDocumentCard = ({ kind, href, label }) => {
   const [showPreview, setShowPreview] = useState(false);
+  const meta = DOCUMENT_CARD_META[kind] || DOCUMENT_CARD_META.pdf;
+  const { Icon } = meta;
 
   return (
     <div className="my-3 rounded-2xl overflow-hidden border border-[#232B3E] bg-[#121620] shadow-lg max-w-xl">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4">
         <div className="flex items-center gap-3 min-w-0">
-          <div className="w-10 h-10 rounded-xl bg-rose-500/15 border border-rose-500/30 flex items-center justify-center text-rose-400 shrink-0">
-            <FileText className="w-5 h-5" />
+          <div
+            className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${meta.iconBg}`}
+          >
+            <Icon className="w-5 h-5" />
           </div>
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <span className="text-xs sm:text-sm font-semibold text-[#F1F5F9] truncate">
-                Generated PDF Document
+                {meta.title}
               </span>
               <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 shrink-0">
-                PDF
+                {meta.badge}
               </span>
             </div>
             <p className="text-[11px] text-[#94A3B8] truncate">
@@ -169,13 +198,13 @@ const MarkdownPdfCard = ({ href, label }) => {
 
           <a
             href={href}
-            download="document.pdf"
+            download={meta.downloadName}
             target="_blank"
             rel="noopener noreferrer"
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#2563EB]/20 hover:bg-[#2563EB]/30 text-[#60A5FA] hover:text-[#93C5FD] border border-[#3B82F6]/40 text-xs font-semibold transition-colors"
           >
             <Download className="w-3.5 h-3.5" />
-            <span>{label || 'Download PDF'}</span>
+            <span>{label || meta.defaultDownloadText}</span>
           </a>
         </div>
       </div>
@@ -183,7 +212,7 @@ const MarkdownPdfCard = ({ href, label }) => {
       {showPreview && (
         <div className="border-t border-[#232B3E] bg-[#080A0E]">
           <div className="flex items-center justify-between px-3.5 py-2 bg-[#0E1118] border-b border-[#232B3E] text-[11px] text-[#94A3B8]">
-            <span>PDF Document Preview</span>
+            <span>{meta.previewLabel}</span>
             <a
               href={href}
               target="_blank"
@@ -195,8 +224,8 @@ const MarkdownPdfCard = ({ href, label }) => {
             </a>
           </div>
           <iframe
-            title="Generated PDF Preview"
-            src={href}
+            title={meta.previewLabel}
+            src={meta.getPreviewSrc(href)}
             className="w-full h-[420px] border-0 bg-[#11141B]"
           />
         </div>
@@ -319,9 +348,27 @@ const MARKDOWN_COMPONENTS = {
     const isPdfLink =
       Boolean(href) &&
       (/download\s*pdf/i.test(labelText) || /\.pdf(\?|$)/i.test(href));
+    const isPptLink =
+      Boolean(href) &&
+      (/download\s*ppt/i.test(labelText) || /\.pptx?(\?|$)/i.test(href));
 
     if (isPdfLink) {
-      return <MarkdownPdfCard href={href} label={labelText.trim() || 'Download PDF'} />;
+      return (
+        <MarkdownDocumentCard
+          kind="pdf"
+          href={href}
+          label={labelText.trim() || 'Download PDF'}
+        />
+      );
+    }
+    if (isPptLink) {
+      return (
+        <MarkdownDocumentCard
+          kind="ppt"
+          href={href}
+          label={labelText.trim() || 'Download PPT'}
+        />
+      );
     }
 
     return (

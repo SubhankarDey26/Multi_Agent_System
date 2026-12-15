@@ -4,8 +4,10 @@ import { addMessage } from "../config/memory.js"
 
 export const agent=async (req,res)=>{
     try{
-        const {prompt, conversationId, agent: requestedAgent}=req.body
+        const {prompt, conversationId, agent: requestedAgent, slideCount, pptStyle}=req.body
         const selectedAgent = typeof requestedAgent === "string" ? requestedAgent.trim().toLowerCase() : "auto"
+        const normalizedSlideCount = slideCount !== undefined ? Math.min(6, Math.max(1, Number(slideCount) || 5)) : 5
+        const normalizedPptStyle = typeof pptStyle === "string" && pptStyle.trim() ? pptStyle.trim().toLowerCase() : "professional"
 
         await axios.post(`${process.env.CHAT_SERVICE}/save-message`,
             {
@@ -17,7 +19,9 @@ export const agent=async (req,res)=>{
             const result=await graph.invoke({
                 prompt,
                 conversationId,
-                agent: selectedAgent
+                agent: selectedAgent,
+                slideCount: normalizedSlideCount,
+                pptStyle: normalizedPptStyle
             })
             const response = result.aiResponse ?? ""
             await addMessage(conversationId,"user",prompt)

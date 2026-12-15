@@ -23,6 +23,8 @@ import {
 } from './slices/uiSlice';
 import {
   setActiveAgent as setActiveAgentAction,
+  setPptSlideCount as setPptSlideCountAction,
+  setPptStyle as setPptStyleAction,
   setActiveArtifact as setActiveArtifactAction,
   closeArtifactPanel as closeArtifactPanelAction,
   setCurrentConversationId as setCurrentConversationIdAction,
@@ -97,6 +99,8 @@ export const useAppStore = () => {
   const conversations = useAppSelector((state) => state.chat.conversations);
   const currentConversationId = useAppSelector((state) => state.chat.currentConversationId);
   const activeAgent = useAppSelector((state) => state.chat.activeAgent);
+  const pptSlideCount = useAppSelector((state) => state.chat.pptSlideCount);
+  const pptStyle = useAppSelector((state) => state.chat.pptStyle);
   const activeArtifact = useAppSelector((state) => state.chat.activeArtifact);
   const messagesMap = useAppSelector((state) => state.chat.messagesMap);
   const isLoadingConversations = useAppSelector((state) => state.chat.isLoadingConversations);
@@ -204,6 +208,20 @@ export const useAppStore = () => {
     [dispatch]
   );
 
+  const setPptSlideCount = useCallback(
+    (count) => {
+      dispatch(setPptSlideCountAction(count));
+    },
+    [dispatch]
+  );
+
+  const setPptStyle = useCallback(
+    (style) => {
+      dispatch(setPptStyleAction(style));
+    },
+    [dispatch]
+  );
+
   const setActiveArtifact = useCallback(
     (artifact) => {
       dispatch(setActiveArtifactAction(artifact));
@@ -245,8 +263,16 @@ export const useAppStore = () => {
   );
 
   const sendAgentPrompt = useCallback(
-    async (prompt, conversationId, agent) => {
-      return await dispatch(sendAgentPromptThunk({ prompt, conversationId, agent })).unwrap();
+    async (prompt, conversationId, agent, options = {}) => {
+      return await dispatch(
+        sendAgentPromptThunk({
+          prompt,
+          conversationId,
+          agent,
+          slideCount: options.slideCount,
+          pptStyle: options.pptStyle,
+        })
+      ).unwrap();
     },
     [dispatch]
   );
@@ -278,6 +304,8 @@ export const useAppStore = () => {
     conversations,
     currentConversationId,
     activeAgent,
+    pptSlideCount,
+    pptStyle,
     activeArtifact,
     messagesMap,
     isLoadingConversations,
@@ -304,6 +332,8 @@ export const useAppStore = () => {
 
     // Chat & Agent Actions
     setActiveAgent,
+    setPptSlideCount,
+    setPptStyle,
     setActiveArtifact,
     closeArtifactPanel,
     setCurrentConversationId,

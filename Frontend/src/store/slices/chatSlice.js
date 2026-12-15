@@ -102,9 +102,12 @@ export const fetchMessages = createAsyncThunk(
  */
 export const sendAgentPrompt = createAsyncThunk(
   'chat/sendAgentPrompt',
-  async ({ prompt, conversationId, agent }, { dispatch, getState, rejectWithValue }) => {
+  async ({ prompt, conversationId, agent, slideCount, pptStyle }, { dispatch, getState, rejectWithValue }) => {
     let activeConvId = conversationId;
-    const selectedAgent = agent || getState().chat.activeAgent || 'auto';
+    const chatState = getState().chat;
+    const selectedAgent = agent || chatState.activeAgent || 'auto';
+    const selectedSlideCount = slideCount || chatState.pptSlideCount || 5;
+    const selectedPptStyle = pptStyle || chatState.pptStyle || 'professional';
 
     try {
       // 1. Ensure a backend conversation exists before invoking agent
@@ -129,7 +132,10 @@ export const sendAgentPrompt = createAsyncThunk(
       const { answer, images, artifacts } = await agentService.sendPrompt(
         prompt,
         activeConvId,
-        selectedAgent
+        selectedAgent,
+        selectedAgent === 'ppt'
+          ? { slideCount: selectedSlideCount, pptStyle: selectedPptStyle }
+          : {}
       );
 
       const normalizedArtifacts = Array.isArray(artifacts)
@@ -188,6 +194,8 @@ const initialState = {
   conversations: [],
   currentConversationId: getInitialTaskId(),
   activeAgent: 'auto',
+  pptSlideCount: 5,
+  pptStyle: 'professional',
   activeArtifact: null,
   messagesMap: getInitialMessages(),
   isLoadingConversations: false,
@@ -202,6 +210,13 @@ export const chatSlice = createSlice({
   reducers: {
     setActiveAgent: (state, action) => {
       state.activeAgent = action.payload || 'auto';
+    },
+    setPptSlideCount: (state, action) => {
+      const n = Number(action.payload);
+      state.pptSlideCount = Number.isFinite(n) ? Math.min(6, Math.max(1, n)) : 5;
+    },
+    setPptStyle: (state, action) => {
+      state.pptStyle = action.payload || 'professional';
     },
     setActiveArtifact: (state, action) => {
       state.activeArtifact = action.payload || null;
@@ -348,6 +363,8 @@ export const chatSlice = createSlice({
 
 export const {
   setActiveAgent,
+  setPptSlideCount,
+  setPptStyle,
   setActiveArtifact,
   closeArtifactPanel,
   setCurrentConversationId,

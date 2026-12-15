@@ -34,6 +34,16 @@ const AGENT_MODES = [
   { id: 'search', label: 'Search', icon: Globe, description: 'Live web search & lookups' },
 ];
 
+const PPT_SLIDE_COUNTS = [1, 2, 3, 4, 5, 6];
+
+const PPT_STYLES = [
+  { id: 'professional', label: 'Professional', dot: 'bg-blue-500' },
+  { id: 'modern', label: 'Modern', dot: 'bg-violet-400' },
+  { id: 'minimal', label: 'Minimal', dot: 'bg-amber-400' },
+  { id: 'creative', label: 'Creative', dot: 'bg-rose-500' },
+  { id: 'executive', label: 'Executive', dot: 'bg-emerald-500' },
+];
+
 const STARTER_PROMPTS = [
   {
     icon: MessageSquare,
@@ -52,6 +62,12 @@ const STARTER_PROMPTS = [
     agent: 'pdf',
     title: 'Generate a PDF',
     prompt: 'Create a structured PDF guide on Microservices Architecture best practices.',
+  },
+  {
+    icon: Presentation,
+    agent: 'ppt',
+    title: 'Create a PPT',
+    prompt: 'Create a presentation on Cloud-Native Microservices Architecture.',
   },
 ];
 
@@ -108,6 +124,10 @@ export const ChatWorkspace = () => {
     currentConversationId,
     activeAgent,
     setActiveAgent,
+    pptSlideCount,
+    setPptSlideCount,
+    pptStyle,
+    setPptStyle,
     activeArtifact,
     setActiveArtifact,
     closeArtifactPanel,
@@ -181,7 +201,12 @@ export const ChatWorkspace = () => {
 
     setInputValue('');
     try {
-      await sendAgentPrompt(trimmed, currentConversationId, targetAgent);
+      await sendAgentPrompt(
+        trimmed,
+        currentConversationId,
+        targetAgent,
+        targetAgent === 'ppt' ? { slideCount: pptSlideCount, pptStyle } : {}
+      );
     } catch (err) {
       showToast(
         err?.message || 'Failed to get response from Cortex AI Agent.',
@@ -237,7 +262,7 @@ export const ChatWorkspace = () => {
             </p>
 
             {/* Quick Start Prompts */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 w-full max-w-2xl">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 w-full max-w-3xl">
               {STARTER_PROMPTS.map((item) => {
                 const Icon = item.icon;
                 return (
@@ -417,6 +442,8 @@ export const ChatWorkspace = () => {
                       ? 'Generating image & uploading to S3…'
                       : activeAgent === 'pdf'
                       ? 'Generating PDF & uploading to S3…'
+                      : activeAgent === 'ppt'
+                      ? `Generating ${pptSlideCount}-slide ${pptStyle} PPT & uploading to S3…`
                       : 'Cortex AI is thinking…'}
                   </span>
                 </div>
@@ -478,6 +505,56 @@ export const ChatWorkspace = () => {
               );
             })}
           </div>
+
+          {/* PPT Options Bar (Slides: max 6 & Presentation Style) */}
+          {activeAgent === 'ppt' && (
+            <div className="flex flex-wrap items-center justify-between gap-2.5 px-3.5 py-2 border-b border-[#232B3E]/60 bg-[#0E1118]/70 text-[11px]">
+              <div className="flex items-center gap-1.5">
+                <span className="text-[#94A3B8] font-medium mr-0.5">Slides (max 6):</span>
+                {PPT_SLIDE_COUNTS.map((count) => {
+                  const active = pptSlideCount === count;
+                  return (
+                    <button
+                      key={count}
+                      type="button"
+                      onClick={() => setPptSlideCount(count)}
+                      disabled={isSending}
+                      className={`w-6 h-6 rounded-lg font-mono font-semibold transition-all cursor-pointer border ${
+                        active
+                          ? 'bg-[#8B7CFF] text-[#0B0D12] border-[#8B7CFF] shadow-sm'
+                          : 'bg-[#181D2A] text-[#94A3B8] border-[#232B3E] hover:text-[#F1F5F9] hover:border-[#374361]'
+                      }`}
+                    >
+                      {count}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="flex items-center gap-1.5 overflow-x-auto">
+                <span className="text-[#94A3B8] font-medium mr-0.5 shrink-0">Style:</span>
+                {PPT_STYLES.map((styleOpt) => {
+                  const active = pptStyle === styleOpt.id;
+                  return (
+                    <button
+                      key={styleOpt.id}
+                      type="button"
+                      onClick={() => setPptStyle(styleOpt.id)}
+                      disabled={isSending}
+                      className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg font-medium whitespace-nowrap transition-all cursor-pointer border shrink-0 ${
+                        active
+                          ? 'bg-[#1E2538] text-[#F1F5F9] border-[#8B7CFF]/60'
+                          : 'bg-[#181D2A] text-[#94A3B8] border-[#232B3E] hover:text-[#F1F5F9]'
+                      }`}
+                    >
+                      <span className={`w-2 h-2 rounded-full ${styleOpt.dot}`} />
+                      <span>{styleOpt.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           <textarea
             ref={textareaRef}

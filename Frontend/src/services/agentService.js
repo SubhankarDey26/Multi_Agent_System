@@ -9,18 +9,22 @@ export const agentService = {
    * When agent === 'auto', backend router decides; otherwise passes the chosen agent.
    * Returns { answer, images, artifacts }.
    */
-  async sendPrompt(prompt, conversationId, agent = 'auto') {
-    const response = await api.post(
-      '/api/agent/chat',
-      {
-        prompt,
-        conversationId,
-        agent,
-      },
-      {
-        timeout: 90000,
-      }
-    );
+  async sendPrompt(prompt, conversationId, agent = 'auto', options = {}) {
+    const payload = {
+      prompt,
+      conversationId,
+      agent,
+    };
+    if (options?.slideCount) {
+      payload.slideCount = options.slideCount;
+    }
+    if (options?.pptStyle) {
+      payload.pptStyle = options.pptStyle;
+    }
+
+    const response = await api.post('/api/agent/chat', payload, {
+      timeout: 90000,
+    });
 
     const data = response.data;
     if (typeof data === 'string') {
