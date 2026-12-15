@@ -40,6 +40,8 @@ export const getModel=async(agent)=>{
             return groq
         case "search":
             return groq
+        case "pdf":
+            return gemini
         case "coding":
             if (!openRouter) {
                 console.warn("OPENROUTER_API_KEY not set — falling back coding agent to Groq");
