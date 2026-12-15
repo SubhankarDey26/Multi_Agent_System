@@ -9,5 +9,6 @@ export const agentState=Annotation.Root({
     pptStyle:Annotation(),
     searchResults:Annotation(),
     images:Annotation(),
-    artifacts:Annotation()
+    artifacts:Annotation(),
+    file:Annotation()
 })

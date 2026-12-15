@@ -271,6 +271,8 @@ export const useAppStore = () => {
           agent,
           slideCount: options.slideCount,
           pptStyle: options.pptStyle,
+          file: options.file,
+          imagePreviewUrl: options.imagePreviewUrl,
         })
       ).unwrap();
     },

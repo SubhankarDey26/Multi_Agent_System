@@ -5,26 +5,42 @@ import api from '../../utils/axios.js';
  */
 export const agentService = {
   /**
-   * Send a user prompt to the LangGraph multi-agent router (/api/agent/chat).
-   * When agent === 'auto', backend router decides; otherwise passes the chosen agent.
+   * Send a user prompt (and optional uploaded image File) to /api/agent/chat.
+   * When an image file is attached:
+   * - In 'auto' mode -> backend auto-routes to ImageAnalyzer
+   * - In 'vision' (Image) mode -> explicitly targets ImageAnalyzer
    * Returns { answer, images, artifacts }.
    */
   async sendPrompt(prompt, conversationId, agent = 'auto', options = {}) {
-    const payload = {
-      prompt,
-      conversationId,
-      agent,
-    };
-    if (options?.slideCount) {
-      payload.slideCount = options.slideCount;
-    }
-    if (options?.pptStyle) {
-      payload.pptStyle = options.pptStyle;
-    }
+    let response;
 
-    const response = await api.post('/api/agent/chat', payload, {
-      timeout: 90000,
-    });
+    if (options?.file) {
+      const formData = new FormData();
+      formData.append('file', options.file);
+      formData.append('prompt', prompt || '');
+      formData.append('conversationId', conversationId);
+      formData.append('agent', agent === 'vision' ? 'ImageAnalyzer' : agent);
+
+      response = await api.post('/api/agent/chat', formData, {
+        timeout: 90000,
+      });
+    } else {
+      const payload = {
+        prompt,
+        conversationId,
+        agent,
+      };
+      if (options?.slideCount) {
+        payload.slideCount = options.slideCount;
+      }
+      if (options?.pptStyle) {
+        payload.pptStyle = options.pptStyle;
+      }
+
+      response = await api.post('/api/agent/chat', payload, {
+        timeout: 90000,
+      });
+    }
 
     const data = response.data;
     if (typeof data === 'string') {

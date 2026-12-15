@@ -18,6 +18,8 @@ import {
   Globe,
   Layers,
   ExternalLink,
+  ImagePlus,
+  X,
 } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
 import MarkdownRenderer from '../../components/chat/MarkdownRenderer';
@@ -77,9 +79,16 @@ const AGENT_PLACEHOLDERS = {
   coding: 'Ask a coding question or describe a project to build...',
   pdf: 'Describe the PDF document you want to generate...',
   ppt: 'Describe the presentation deck you want to create...',
-  vision: 'Describe the image you want to generate...',
+  vision: 'Describe an image to generate, or attach an image to analyze...',
   search: 'Search the web for current information...',
 };
+
+function formatFileSize(bytes) {
+  if (!bytes) return '';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
 
 function formatTimestamp(ts) {
   if (!ts) return '';
@@ -150,9 +159,14 @@ export const ChatWorkspace = () => {
   const [inputValue, setInputValue] = useState('');
   const [copiedId, setCopiedId] = useState(null);
   const [showScrollBottom, setShowScrollBottom] = useState(false);
+  const [attachedImage, setAttachedImage] = useState(null);
+  const [sendingImageAnalysis, setSendingImageAnalysis] = useState(false);
 
   const scrollRef = useRef(null);
   const textareaRef = useRef(null);
+  const fileInputRef = useRef(null);
+
+  const supportsImageUpload = activeAgent === 'auto' || activeAgent === 'vision';
 
   // Fetch messages from Chat Service whenever active conversation changes
   useEffect(() => {
@@ -190,28 +204,84 @@ export const ChatWorkspace = () => {
     setShowScrollBottom(distanceFromBottom > 140);
   };
 
-  const submitPrompt = async (promptText, overrideAgent) => {
-    const trimmed = promptText.trim();
-    if (!trimmed || isSending) return;
+  const clearAttachedImage = (revoke = true) => {
+    setAttachedImage((prev) => {
+      if (revoke && prev?.previewUrl) {
+        URL.revokeObjectURL(prev.previewUrl);
+      }
+      return null;
+    });
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+    }
+  };
 
-    const targetAgent = overrideAgent || activeAgent;
-    if (overrideAgent) {
-      setActiveAgent(overrideAgent);
+  const handleSelectAgent = (modeId) => {
+    setActiveAgent(modeId);
+    if (modeId !== 'auto' && modeId !== 'vision') {
+      clearAttachedImage(true);
+    }
+  };
+
+  const handleAttachImageFile = (file) => {
+    if (!file || !supportsImageUpload) return;
+    if (!String(file.type || '').startsWith('image/')) {
+      showToast('Only image files are allowed in Auto / Image mode.', 'error');
+      return;
+    }
+    if (file.size > 20 * 1024 * 1024) {
+      showToast('Image size must be 20 MB or less.', 'error');
+      return;
     }
 
+    const previewUrl = URL.createObjectURL(file);
+    setAttachedImage((prev) => {
+      if (prev?.previewUrl) {
+        URL.revokeObjectURL(prev.previewUrl);
+      }
+      return {
+        file,
+        previewUrl,
+        name: file.name,
+        sizeLabel: formatFileSize(file.size),
+      };
+    });
+  };
+
+  const submitPrompt = async (promptText, overrideAgent) => {
+    const trimmed = String(promptText || '').trim();
+    const targetAgent = overrideAgent || activeAgent;
+    const canSendImage =
+      (targetAgent === 'auto' || targetAgent === 'vision') && attachedImage?.file;
+
+    if ((!trimmed && !canSendImage) || isSending) return;
+
+    if (overrideAgent) {
+      handleSelectAgent(overrideAgent);
+    }
+
+    const imagePayload = canSendImage ? attachedImage : null;
     setInputValue('');
+    if (imagePayload) {
+      // Keep previewUrl alive for the rendered user message bubble; clear attachment UI
+      clearAttachedImage(false);
+    }
+    setSendingImageAnalysis(Boolean(imagePayload));
+
     try {
-      await sendAgentPrompt(
-        trimmed,
-        currentConversationId,
-        targetAgent,
-        targetAgent === 'ppt' ? { slideCount: pptSlideCount, pptStyle } : {}
-      );
+      await sendAgentPrompt(trimmed, currentConversationId, targetAgent, {
+        ...(targetAgent === 'ppt' ? { slideCount: pptSlideCount, pptStyle } : {}),
+        ...(imagePayload
+          ? { file: imagePayload.file, imagePreviewUrl: imagePayload.previewUrl }
+          : {}),
+      });
     } catch (err) {
       showToast(
         err?.message || 'Failed to get response from Cortex AI Agent.',
         'error'
       );
+    } finally {
+      setSendingImageAnalysis(false);
     }
   };
 
@@ -312,7 +382,21 @@ export const ChatWorkspace = () => {
                     }`}
                   >
                     {isUser ? (
-                      <p className="whitespace-pre-wrap">{msg.content}</p>
+                      <div className="space-y-2">
+                        {msg.uploadedImage?.previewUrl ? (
+                          <img
+                            src={msg.uploadedImage.previewUrl}
+                            alt={msg.uploadedImage.name || 'Uploaded image'}
+                            className="max-h-56 w-auto rounded-xl border border-black/15 object-contain bg-black/10"
+                          />
+                        ) : msg.uploadedImage?.name ? (
+                          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-black/15 text-xs">
+                            <ImageIcon className="w-3.5 h-3.5" />
+                            <span>{msg.uploadedImage.name}</span>
+                          </div>
+                        ) : null}
+                        {msg.content && <p className="whitespace-pre-wrap">{msg.content}</p>}
+                      </div>
                     ) : (
                       <div className="space-y-3.5">
                         {Array.isArray(msg.images) && msg.images.length > 0 && (
@@ -438,7 +522,9 @@ export const ChatWorkspace = () => {
                 <div className="rounded-2xl rounded-tl-sm px-5 py-3.5 bg-[#181D2A] border border-[#232B3E] text-[#94A3B8] flex items-center gap-2">
                   <Loader2 className="w-4 h-4 animate-spin text-[#8B7CFF]" />
                   <span>
-                    {activeAgent === 'vision'
+                    {sendingImageAnalysis
+                      ? 'Analyzing image with Gemini…'
+                      : activeAgent === 'vision'
                       ? 'Generating image & uploading to S3…'
                       : activeAgent === 'pdf'
                       ? 'Generating PDF & uploading to S3…'
@@ -479,6 +565,15 @@ export const ChatWorkspace = () => {
 
         <form
           onSubmit={handleSend}
+          onDragOver={(e) => {
+            if (supportsImageUpload) e.preventDefault();
+          }}
+          onDrop={(e) => {
+            if (!supportsImageUpload) return;
+            e.preventDefault();
+            const droppedFile = e.dataTransfer?.files?.[0];
+            if (droppedFile) handleAttachImageFile(droppedFile);
+          }}
           className="max-w-4xl mx-auto relative rounded-2xl bg-[#121620] border border-[#232B3E] focus-within:border-[#8B7CFF]/60 shadow-lg transition-all"
         >
           {/* Agent Selector Pills */}
@@ -490,7 +585,7 @@ export const ChatWorkspace = () => {
                 <button
                   key={mode.id}
                   type="button"
-                  onClick={() => setActiveAgent(mode.id)}
+                  onClick={() => handleSelectAgent(mode.id)}
                   disabled={isSending}
                   title={mode.description}
                   className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition-all shrink-0 border cursor-pointer disabled:opacity-60 ${
@@ -556,10 +651,55 @@ export const ChatWorkspace = () => {
             </div>
           )}
 
+          {/* Uploaded Image Preview Chip (Auto & Image sections only) */}
+          {supportsImageUpload && attachedImage && (
+            <div className="px-4 pt-3">
+              <div className="inline-flex items-center gap-3 p-2 pr-3 rounded-xl bg-[#181D2A] border border-[#8B7CFF]/40 max-w-full">
+                <img
+                  src={attachedImage.previewUrl}
+                  alt={attachedImage.name}
+                  className="w-11 h-11 rounded-lg object-cover border border-[#232B3E] shrink-0"
+                />
+                <div className="min-w-0">
+                  <p className="text-xs font-medium text-[#F1F5F9] truncate max-w-[200px]">
+                    {attachedImage.name}
+                  </p>
+                  <p className="text-[10px] text-[#94A3B8]">
+                    {attachedImage.sizeLabel} • Image Analyzer (Gemini)
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => clearAttachedImage(true)}
+                  disabled={isSending}
+                  className="p-1 rounded-lg text-[#94A3B8] hover:text-red-400 hover:bg-[#121620] transition-colors cursor-pointer"
+                  title="Remove image"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+          )}
+
           <textarea
             ref={textareaRef}
             value={inputValue}
             onChange={(e) => setInputValue(e.target.value)}
+            onPaste={(e) => {
+              if (!supportsImageUpload) return;
+              const items = e.clipboardData?.items;
+              if (!items) return;
+              for (const item of items) {
+                if (item.type.startsWith('image/')) {
+                  const pastedFile = item.getAsFile();
+                  if (pastedFile) {
+                    e.preventDefault();
+                    handleAttachImageFile(pastedFile);
+                    break;
+                  }
+                }
+              }
+            }}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && !e.shiftKey) {
                 e.preventDefault();
@@ -567,29 +707,61 @@ export const ChatWorkspace = () => {
               }
             }}
             placeholder={
-              AGENT_PLACEHOLDERS[activeMode.id] || `Message ${activeMode.label} Agent...`
+              supportsImageUpload && attachedImage
+                ? 'Ask a question about this image...'
+                : AGENT_PLACEHOLDERS[activeMode.id] || `Message ${activeMode.label} Agent...`
             }
             rows={1}
             disabled={isSending}
-            className="w-full min-h-[52px] max-h-[160px] px-4 pt-3 pb-11 bg-transparent text-xs sm:text-sm text-[#F1F5F9] placeholder:text-[#94A3B8]/50 focus:outline-none resize-none disabled:opacity-60"
+            className="w-full min-h-[44px] max-h-[160px] px-4 pt-3 pb-2 bg-transparent text-xs sm:text-sm text-[#F1F5F9] placeholder:text-[#94A3B8]/50 focus:outline-none resize-none disabled:opacity-60"
           />
 
-          <div className="absolute bottom-2.5 right-3 flex items-center gap-2">
-            <span className="text-[10px] text-[#94A3B8]/50 hidden sm:inline">
-              Enter to send · Shift+Enter for new line
-            </span>
-            <button
-              type="submit"
-              disabled={!inputValue.trim() || isSending}
-              className="p-2 rounded-xl bg-[#8B7CFF] hover:bg-[#7C6BF0] text-[#0B0D12] transition-all disabled:opacity-30 disabled:cursor-not-allowed shadow-md"
-              title="Send Prompt"
-            >
-              {isSending ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : (
-                <Send className="w-4 h-4" />
+          {/* Bottom Composer Controls */}
+          <div className="flex items-center justify-between px-3 pb-2.5">
+            <div>
+              {supportsImageUpload && (
+                <>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="image/*"
+                    onChange={(e) => {
+                      const picked = e.target.files?.[0];
+                      if (picked) handleAttachImageFile(picked);
+                    }}
+                    className="hidden"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    disabled={isSending}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[#181D2A] hover:bg-[#232B3E] text-[#94A3B8] hover:text-[#F1F5F9] border border-[#232B3E] hover:border-[#8B7CFF]/40 text-xs font-medium transition-all cursor-pointer disabled:opacity-50"
+                    title="Upload an image for Gemini Image Analyzer"
+                  >
+                    <ImagePlus className="w-3.5 h-3.5 text-[#8B7CFF]" />
+                    <span className="hidden sm:inline">Upload Image</span>
+                  </button>
+                </>
               )}
-            </button>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <span className="text-[10px] text-[#94A3B8]/50 hidden sm:inline">
+                Enter to send · Shift+Enter for new line
+              </span>
+              <button
+                type="submit"
+                disabled={(!inputValue.trim() && !(supportsImageUpload && attachedImage)) || isSending}
+                className="p-2 rounded-xl bg-[#8B7CFF] hover:bg-[#7C6BF0] text-[#0B0D12] transition-all disabled:opacity-30 disabled:cursor-not-allowed shadow-md cursor-pointer"
+                title="Send Prompt"
+              >
+                {isSending ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Send className="w-4 h-4" />
+                )}
+              </button>
+            </div>
           </div>
         </form>
       </div>

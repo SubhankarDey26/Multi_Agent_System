@@ -35,7 +35,7 @@ const openRouter = process.env.OPENROUTER_API_KEY
 
 export const getModel=async(agent)=>{
 
-    switch (agent) {
+    switch (String(agent || "").toLowerCase()) {
         case "chat":
             return groq
         case "search":
@@ -43,6 +43,8 @@ export const getModel=async(agent)=>{
         case "pdf":
             return gemini
         case "ppt":
+            return gemini
+        case "imageanalyzer":
             return gemini
         case "coding":
             if (!openRouter) {

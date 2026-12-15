@@ -5,6 +5,12 @@ import { addMessage } from "../config/memory.js"
 export const agent=async (req,res)=>{
     try{
         const {prompt, conversationId, agent: requestedAgent, slideCount, pptStyle}=req.body
+        const file=req.file
+        const safePrompt = typeof prompt === "string" && prompt.trim()
+            ? prompt.trim()
+            : file
+            ? `Uploaded file: ${file.originalname}`
+            : ""
         const selectedAgent = typeof requestedAgent === "string" ? requestedAgent.trim().toLowerCase() : "auto"
         const normalizedSlideCount = slideCount !== undefined ? Math.min(6, Math.max(1, Number(slideCount) || 5)) : 5
         const normalizedPptStyle = typeof pptStyle === "string" && pptStyle.trim() ? pptStyle.trim().toLowerCase() : "professional"
@@ -13,18 +19,19 @@ export const agent=async (req,res)=>{
             {
                 conversationId,
                 role:"user",
-                content:prompt
+                content:safePrompt
 
             })
             const result=await graph.invoke({
-                prompt,
+                prompt: safePrompt,
                 conversationId,
                 agent: selectedAgent,
                 slideCount: normalizedSlideCount,
-                pptStyle: normalizedPptStyle
+                pptStyle: normalizedPptStyle,
+                file
             })
             const response = result.aiResponse ?? ""
-            await addMessage(conversationId,"user",prompt)
+            await addMessage(conversationId,"user",safePrompt)
             await addMessage(conversationId,"assistant",response)
               await axios.post(`${process.env.CHAT_SERVICE}/save-message`,
             {

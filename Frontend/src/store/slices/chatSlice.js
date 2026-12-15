@@ -102,12 +102,21 @@ export const fetchMessages = createAsyncThunk(
  */
 export const sendAgentPrompt = createAsyncThunk(
   'chat/sendAgentPrompt',
-  async ({ prompt, conversationId, agent, slideCount, pptStyle }, { dispatch, getState, rejectWithValue }) => {
+  async (
+    { prompt, conversationId, agent, slideCount, pptStyle, file, imagePreviewUrl },
+    { dispatch, getState, rejectWithValue }
+  ) => {
     let activeConvId = conversationId;
     const chatState = getState().chat;
     const selectedAgent = agent || chatState.activeAgent || 'auto';
     const selectedSlideCount = slideCount || chatState.pptSlideCount || 5;
     const selectedPptStyle = pptStyle || chatState.pptStyle || 'professional';
+    const displayPrompt =
+      prompt && prompt.trim()
+        ? prompt.trim()
+        : file
+        ? `Analyze uploaded image: ${file.name}`
+        : '';
 
     try {
       // 1. Ensure a backend conversation exists before invoking agent
@@ -121,7 +130,13 @@ export const sendAgentPrompt = createAsyncThunk(
         id: `user-${Date.now()}`,
         conversationId: activeConvId,
         role: 'user',
-        content: prompt,
+        content: displayPrompt,
+        uploadedImage: file
+          ? {
+              name: file.name,
+              previewUrl: imagePreviewUrl || null,
+            }
+          : null,
         agent: selectedAgent,
         createdAt: new Date().toISOString(),
       };
@@ -130,12 +145,15 @@ export const sendAgentPrompt = createAsyncThunk(
       // 3. Call backend Agent Service (/api/agent/chat)
       // Note: agent.controller.js saves both user and assistant messages in Chat Service
       const { answer, images, artifacts } = await agentService.sendPrompt(
-        prompt,
+        prompt || '',
         activeConvId,
         selectedAgent,
-        selectedAgent === 'ppt'
-          ? { slideCount: selectedSlideCount, pptStyle: selectedPptStyle }
-          : {}
+        {
+          ...(selectedAgent === 'ppt'
+            ? { slideCount: selectedSlideCount, pptStyle: selectedPptStyle }
+            : {}),
+          ...(file ? { file } : {}),
+        }
       );
 
       const normalizedArtifacts = Array.isArray(artifacts)
@@ -164,8 +182,9 @@ export const sendAgentPrompt = createAsyncThunk(
       // 4. Auto-title conversation on first prompt if still "New Chat"
       const currentConv = getState().chat.conversations.find((c) => c._id === activeConvId);
       if (currentConv && (!currentConv.title || currentConv.title === 'New Chat')) {
+        const titleSource = displayPrompt || 'Image Analysis';
         const autoTitle =
-          prompt.length > 42 ? `${prompt.slice(0, 42).trim()}...` : prompt.trim();
+          titleSource.length > 42 ? `${titleSource.slice(0, 42).trim()}...` : titleSource;
         dispatch(updateConversationTitleLocal({ id: activeConvId, title: autoTitle }));
         try {
           await chatService.updateConversation(activeConvId, autoTitle);

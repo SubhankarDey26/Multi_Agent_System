@@ -1,16 +1,47 @@
 import { getModel } from "../config/llmModel.js";
 
-const VALID_AGENTS = new Set(["chat", "search", "coding", "pdf", "ppt", "vision"]);
+const VALID_AGENTS = new Set([
+  "chat",
+  "search",
+  "coding",
+  "pdf",
+  "ppt",
+  "vision",
+  "pdfrag",
+  "imageanalyzer",
+]);
+
+const AGENT_CANONICAL_MAP = {
+  image: "vision",
+  pdfrag: "pdfRag",
+  imageanalyzer: "ImageAnalyzer",
+};
 
 export const router = async (state) => {
   const requested = typeof state.agent === "string" ? state.agent.trim().toLowerCase() : "auto";
-  const normalizedRequested = requested === "image" ? "vision" : requested;
+  const mappedRequested = AGENT_CANONICAL_MAP[requested] || requested;
 
   // Bypass LLM routing when the user explicitly selected an agent
-  if (normalizedRequested && normalizedRequested !== "auto" && VALID_AGENTS.has(normalizedRequested)) {
+  if (requested && requested !== "auto" && VALID_AGENTS.has(requested)) {
     return {
       ...state,
-      agent: normalizedRequested,
+      agent: mappedRequested,
+    };
+  }
+
+  const mime = String(state.file?.mimetype || state.file?.mimeType || "").toLowerCase();
+
+  if (mime === "application/pdf") {
+    return {
+      ...state,
+      agent: "pdfRag",
+    };
+  }
+
+  if (mime.startsWith("image/")) {
+    return {
+      ...state,
+      agent: "ImageAnalyzer",
     };
   }
 
