@@ -37,16 +37,23 @@ export  const getConversations=async(req,res)=>{
     }
 }
 
-export  const UpdateConversations=async(req,res)=>{
+export const UpdateConversations=async(req,res)=>{
     try{
-       const {id,title}=req.body
-        const conversation=await Conversation.findByIdAndUpdate(
-            id,
-            { title },
-            { new: true }
-        )
-        return res.status(200).json(conversation)
-    
+        const userId=req.headers["x-user-id"]
+        const {id,title}=req.body
+        if(!mongoose.Types.ObjectId.isValid(id)){
+            return res.status(400).json({ message:"Invalid conversation id" })
+        }
+        const existing=await Conversation.findById(id)
+        if(!existing){
+            return res.status(404).json({ message:"Conversation not found" })
+        }
+        if(existing.userId && userId && String(existing.userId)!==String(userId)){
+            return res.status(403).json({ message:"Forbidden" })
+        }
+        existing.title=title
+        await existing.save()
+        return res.status(200).json(existing)
     }
     catch(error){
         return res.status(500).json({
@@ -59,7 +66,20 @@ export  const UpdateConversations=async(req,res)=>{
 
 export const saveMessage=async(req,res)=>{
     try{
+        const userId=req.headers["x-user-id"]
         const {conversationId,role,content,images,artifacts}=req.body
+        if(!mongoose.Types.ObjectId.isValid(conversationId)){
+            return res.status(400).json({ message:"Invalid conversationId" })
+        }
+        if(userId){
+            const conv=await Conversation.findById(conversationId)
+            if(!conv){
+                return res.status(404).json({ message:"Conversation not found" })
+            }
+            if(conv.userId && String(conv.userId)!==String(userId)){
+                return res.status(403).json({ message:"Forbidden" })
+            }
+        }
         const message=await Message.create({
             conversationId,
             content,
@@ -80,8 +100,22 @@ export const saveMessage=async(req,res)=>{
 
 export const getMessage=async(req,res)=>{
     try{
+        const userId=req.headers["x-user-id"]
+        const {conversationId}=req.params
+        if(!mongoose.Types.ObjectId.isValid(conversationId)){
+            return res.status(400).json({ message:"Invalid conversationId" })
+        }
+        if(userId){
+            const conv=await Conversation.findById(conversationId)
+            if(!conv){
+                return res.status(404).json({ message:"Conversation not found" })
+            }
+            if(conv.userId && String(conv.userId)!==String(userId)){
+                return res.status(403).json({ message:"Forbidden" })
+            }
+        }
         const message=await Message.find({
-            conversationId:req.params.conversationId
+            conversationId
         }).sort({createdAt:1})
         return res.status(200).json(message)
 

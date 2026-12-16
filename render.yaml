@@ -1,0 +1,155 @@
+services:
+  # 1. Managed Redis (Render Key Value)
+  - type: keyvalue
+    name: cortex-redis
+    plan: free
+    maxmemoryPolicy: allkeys-lru
+    ipAllowList: []
+
+  # 2. Auth Microservice
+  - type: web
+    name: cortex-auth
+    runtime: node
+    plan: free
+    buildCommand: npm install --prefix Backend && npm install --prefix Backend/services/Auth
+    startCommand: npm run start --prefix Backend/services/Auth
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: COOKIE_SECURE
+        value: "true"
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: cortex-redis
+          property: connectionString
+      - key: MONGO_URI
+        sync: false
+      - key: FIREBASE_SERVICE_ACCOUNT_JSON
+        sync: false
+      - fromGroup: cortex-internal
+
+  # 3. Chat Microservice
+  - type: web
+    name: cortex-chat
+    runtime: node
+    plan: free
+    buildCommand: npm install --prefix Backend/services/chat
+    startCommand: npm run start --prefix Backend/services/chat
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: MONGO_URI
+        sync: false
+      - fromGroup: cortex-internal
+
+  # 4. LangGraph Agent Microservice
+  - type: web
+    name: cortex-agent
+    runtime: node
+    plan: free
+    buildCommand: npm install --prefix Backend && npm install --prefix Backend/services/agent
+    startCommand: npm run start --prefix Backend/services/agent
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: cortex-redis
+          property: connectionString
+      - key: CHAT_SERVICE
+        fromService:
+          type: web
+          name: cortex-chat
+          property: hostport
+      - key: MONGO_URI
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: GOOGLE_API_KEY
+        sync: false
+      - key: OPENROUTER_API_KEY
+        sync: false
+      - key: TAVILY_API_KEY
+        sync: false
+      - key: AWS_REGION
+        sync: false
+      - key: AWS_ACCESS_KEY_ID
+        sync: false
+      - key: AWS_SECRET_KEY
+        sync: false
+      - key: AWS_BUCKET_NAME
+        sync: false
+      - key: ZILLIZ_URI
+        sync: false
+      - key: ZILLIZ_USER
+        sync: false
+      - key: ZILLIZ_PASSWORD
+        sync: false
+      - key: ZILLIZ_TOKEN
+        sync: false
+      - fromGroup: cortex-internal
+
+  # 5. API Gateway
+  - type: web
+    name: cortex-gateway
+    runtime: node
+    plan: free
+    buildCommand: npm install --prefix Backend && npm install --prefix Backend/gateway
+    startCommand: npm run start --prefix Backend/gateway
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: cortex-redis
+          property: connectionString
+      - key: AUTH_SERVICE_URL
+        fromService:
+          type: web
+          name: cortex-auth
+          property: hostport
+      - key: CHAT_SERVICE_URL
+        fromService:
+          type: web
+          name: cortex-chat
+          property: hostport
+      - key: AGENT_SERVICE_URL
+        fromService:
+          type: web
+          name: cortex-agent
+          property: hostport
+      - key: FRONTEND_URL
+        sync: false
+      - fromGroup: cortex-internal
+
+  # 6. React Frontend (Static Site)
+  - type: web
+    name: cortex-frontend
+    runtime: static
+    buildCommand: npm install --prefix Frontend && npm run build --prefix Frontend
+    staticPublishPath: Frontend/dist
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    envVars:
+      - key: VITE_SERVER_URL
+        fromService:
+          type: web
+          name: cortex-gateway
+          envVarKey: RENDER_EXTERNAL_URL
+      - key: VITE_FIREBASE_API_KEY
+        sync: false
+
+envVarGroups:
+  - name: cortex-internal
+    envVars:
+      - key: INTERNAL_API_KEY
+        generateValue: true

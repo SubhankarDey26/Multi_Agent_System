@@ -6,14 +6,14 @@ const protect=async (req,res,next)=>{
 
         const sessionId=req.cookies?.session
         if(!sessionId){
-            return res.status(400).json({
+            return res.status(401).json({
                 message:"unauthorized"
             })
         }
         const session=await redis.get(`session-${sessionId}`)
         if(!session)
         {
-            return res.status(400).json({
+            return res.status(401).json({
                 message:"Session Expired"
             })
         }

@@ -4,9 +4,23 @@ import { app } from "../config/firebase.js";
 import User from "../models/user.model.js";
 import redis from "../../../shared/redis/redis.js";
 
+const getSessionCookieOptions = () => {
+  const isProd =
+    process.env.NODE_ENV === "production" ||
+    process.env.COOKIE_SECURE === "true";
+  return {
+    httpOnly: true,
+    secure: isProd,
+    sameSite: isProd ? "none" : "lax",
+  };
+};
+
 export const login = async (req, res) => {
   try {
     const { token } = req.body;
+    if (!token) {
+      return res.status(400).json({ message: "Firebase token is required" });
+    }
     const decoded = await getAuth(app).verifyIdToken(token);
     let user = await User.findOne({
       firebaseUid: decoded.uid,
@@ -30,9 +44,7 @@ export const login = async (req, res) => {
     }), "EX", 7 * 24 * 60 * 60);
 
     res.cookie("session", sessionId, {
-      httpOnly: true,
-      secure: false,
-      sameSite: "strict",
+      ...getSessionCookieOptions(),
       maxAge: 7 * 24 * 60 * 60 * 1000
     });
 
@@ -40,8 +52,9 @@ export const login = async (req, res) => {
       user
     });
   } catch (error) {
+    console.error("Login Error:", error);
     return res.status(500).json({
-      message: `Login Error ${error}`
+      message: process.env.NODE_ENV === "production" ? "Authentication failed" : `Login Error ${error}`
     });
   }
 };
@@ -52,13 +65,14 @@ export const logout = async (req, res) => {
     if (sessionId) {
       await redis.del(`session-${sessionId}`);
     }
-    res.clearCookie("session");
+    res.clearCookie("session", getSessionCookieOptions());
     return res.status(200).json({
       message: "Logout Successfully"
     });
   } catch (error) {
+    console.error("Logout Error:", error);
     return res.status(500).json({
-      message: `Logout Error ${error}`
+      message: process.env.NODE_ENV === "production" ? "Logout failed" : `Logout Error ${error}`
     });
   }
 };

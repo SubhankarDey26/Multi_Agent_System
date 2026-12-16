@@ -16,6 +16,7 @@ Cortex AI is a full-stack, multi-agent AI productivity platform built with a mic
 - [Prerequisites](#prerequisites)
 - [Environment Configuration](#environment-configuration)
 - [Installation & Running Locally](#installation--running-locally)
+- [Deploying to Render](#deploying-to-render)
 - [API Reference](#api-reference)
 - [Frontend Routes](#frontend-routes)
 
@@ -180,8 +181,10 @@ REDIS_URL=redis://localhost:6379
 PORT=8001
 MONGO_URI=<your-mongodb-connection-string>
 REDIS_URL=redis://localhost:6379
+# Local dev can use serviceAccountKey.json; production uses FIREBASE_SERVICE_ACCOUNT_JSON
+FIREBASE_SERVICE_ACCOUNT_JSON=
 ```
-> Place your Firebase Admin service account JSON at `Backend/services/Auth/serviceAccountKey.json`.
+> Place your Firebase Admin service account JSON at `Backend/services/Auth/serviceAccountKey.json` for local dev, or pass its JSON (or base64-encoded JSON) via `FIREBASE_SERVICE_ACCOUNT_JSON` in production.
 
 ### 3. `Backend/services/chat/.env`
 ```env
@@ -269,6 +272,38 @@ Open **http://localhost:5173** in your browser.
 npm run build --prefix Frontend
 npm run lint --prefix Frontend
 ```
+
+---
+
+## Deploying to Render
+
+This repository includes a complete [`render.yaml`](./render.yaml) Blueprint that provisions:
+- `cortex-redis` (Render Key Value)
+- `cortex-auth`, `cortex-chat`, `cortex-agent`, `cortex-gateway` (Node Web Services with `/health` checks and shared auto-generated `INTERNAL_API_KEY`)
+- `cortex-frontend` (Vite Static Site with SPA `/* -> /index.html` rewrite and [`Frontend/public/_redirects`](./Frontend/public/_redirects))
+
+### Step-by-Step Render Deployment
+
+1. **Push your repository to GitHub** (`.env` and `serviceAccountKey.json` are gitignored).
+2. **Deploy Blueprint**:
+   - In the Render Dashboard, click **New + → Blueprint**, connect your repository, and Render will automatically detect `render.yaml`.
+   - Ensure all services are created in the **same Render region** so internal `hostport` networking and `cortex-redis` work properly.
+3. **Fill Required Environment Variables (`sync: false`)** when prompted:
+   - **Database**: `MONGO_URI` (allow Render outbound IPs or `0.0.0.0/0` in MongoDB Atlas Network Access).
+   - **Firebase Auth**:
+     - `cortex-auth` → `FIREBASE_SERVICE_ACCOUNT_JSON`: paste the full contents of your `serviceAccountKey.json` as a single-line JSON string (or base64-encoded JSON).
+     - `cortex-frontend` → `VITE_FIREBASE_API_KEY`: your Firebase Web API key.
+   - **Agent Keys (`cortex-agent`)**: `GROQ_API_KEY`, `GOOGLE_API_KEY`, `OPENROUTER_API_KEY`, `TAVILY_API_KEY`, `AWS_REGION`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_KEY`, `AWS_BUCKET_NAME`, `ZILLIZ_URI`, `ZILLIZ_USER`, `ZILLIZ_PASSWORD`, `ZILLIZ_TOKEN`.
+4. **Set Gateway CORS Origin (`FRONTEND_URL`)**:
+   - After `cortex-frontend` is created, copy its URL (e.g. `https://cortex-frontend-xxxx.onrender.com`).
+   - Open `cortex-gateway` → **Environment** → set `FRONTEND_URL` to that exact URL (no trailing slash needed) and save/redeploy.
+5. **Authorize Domain in Firebase**:
+   - Go to **Firebase Console → Authentication → Settings → Authorized domains** and add your `cortex-frontend-*.onrender.com` hostname so Google Sign-In works in production.
+
+> **Production Cookie & Security Notes:**
+> - `NODE_ENV=production` / `COOKIE_SECURE=true` sets `httpOnly: true`, `secure: true`, and `sameSite: "none"` on the 7-day `session` cookie so cross-origin requests from `cortex-frontend` to `cortex-gateway` work over HTTPS.
+> - `cortex-internal` auto-generates `INTERNAL_API_KEY`; Gateway and Agent attach `x-internal-key`, preventing direct external calls to `cortex-auth`, `cortex-chat`, and `cortex-agent`.
+> - On paid Render plans, you can switch `cortex-auth`, `cortex-chat`, and `cortex-agent` to `type: pserv` (Private Services) and upgrade `cortex-redis` from `free` for persistent Redis storage and zero cold-start spin-downs.
 
 ---
 

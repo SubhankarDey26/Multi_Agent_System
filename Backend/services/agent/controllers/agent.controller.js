@@ -2,6 +2,17 @@ import axios from "axios"
 import {graph} from "../graph/graph.js"
 import { addMessage, clearMemory } from "../config/memory.js"
 
+const getChatServiceUrl = () => {
+    const raw = String(process.env.CHAT_SERVICE || "").trim();
+    if (!raw) return "";
+    return raw.startsWith("http://") || raw.startsWith("https://") ? raw : `http://${raw}`;
+};
+
+const getInternalHeaders = (userId) => ({
+    ...(userId ? { "x-user-id": String(userId) } : {}),
+    ...(process.env.INTERNAL_API_KEY ? { "x-internal-key": process.env.INTERNAL_API_KEY } : {}),
+});
+
 export const agent=async (req,res)=>{
     try{
         const userId = req.get("x-user-id");
@@ -30,15 +41,17 @@ export const agent=async (req,res)=>{
                 file
             })
             const response = result.aiResponse ?? ""
-            const { data: savedUserMsg } = await axios.post(`${process.env.CHAT_SERVICE}/save-message`,
+            const chatServiceUrl = getChatServiceUrl()
+            const internalHeaders = getInternalHeaders(userId)
+            const { data: savedUserMsg } = await axios.post(`${chatServiceUrl}/save-message`,
             {
                 conversationId,
                 role:"user",
                 content:safePrompt
-            })
+            }, { headers: internalHeaders })
             await addMessage(conversationId,"user",safePrompt)
             await addMessage(conversationId,"assistant",response)
-            const { data: savedAssistantMsg } = await axios.post(`${process.env.CHAT_SERVICE}/save-message`,
+            const { data: savedAssistantMsg } = await axios.post(`${chatServiceUrl}/save-message`,
             {
                 conversationId,
                 role:"assistant",
@@ -46,7 +59,7 @@ export const agent=async (req,res)=>{
                 images:result?.images,
                 artifacts:result?.artifacts
 
-            })
+            }, { headers: internalHeaders })
             return res.status(200).json({
                 answer:result?.aiResponse,
                 images:result?.images,

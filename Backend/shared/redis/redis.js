@@ -1,12 +1,20 @@
-import Redis from "ioredis"
+import Redis from "ioredis";
 
+const redisUrl = process.env.REDIS_URL || "redis://localhost:6379";
+const useTls = redisUrl.startsWith("rediss://");
 
+const redis = new Redis(redisUrl, {
+  ...(useTls ? { tls: { rejectUnauthorized: false } } : {}),
+  maxRetriesPerRequest: 3,
+  enableReadyCheck: true,
+});
 
+redis.on("connect", () => {
+  console.log("Redis Connected");
+});
 
-const redis =new Redis(process.env.REDIS_URL)
+redis.on("error", (err) => {
+  console.error("Redis Error:", err?.message || err);
+});
 
-redis.on("connect",()=>{
-    console.log("Redis Connected")
-})
-
-export default redis
+export default redis;

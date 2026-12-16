@@ -5,24 +5,31 @@ import router from "./routes/agent.route.js"
 dotenv.config()
 
 
-const port=process.env.PORT
+const port = process.env.PORT || 8003
 
-
-
-const app=express()
+const app = express()
 
 app.use(express.json())
 
-app.use("/",router)
-
-
-app.get("/",(req,res)=>{
-    res.json({message:"Hello from Agent"})
+app.get("/health", (req, res) => {
+    res.status(200).json({ status: "ok", service: "agent" })
 })
 
+app.get("/", (req, res) => {
+    res.json({ message: "Hello from Agent" })
+})
 
+app.use((req, res, next) => {
+    const expectedKey = process.env.INTERNAL_API_KEY
+    if (expectedKey && req.get("x-internal-key") !== expectedKey) {
+        return res.status(403).json({ message: "Forbidden: invalid internal key" })
+    }
+    next()
+})
 
-app.listen(port,()=>{
+app.use("/", router)
+
+app.listen(port, () => {
     console.log(`Agent Service Started on Port ${port}`)
     connectToDb()
 })

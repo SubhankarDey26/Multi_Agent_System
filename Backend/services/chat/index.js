@@ -5,22 +5,31 @@ import router from "./routes/chat.routes.js"
 dotenv.config()
 
 
-const port=process.env.PORT
+const port = process.env.PORT || 8002
 
-
-
-const app=express()
+const app = express()
 
 app.use(express.json())
-app.use("/",router)
 
-app.get("/",(req,res)=>{
-    res.json({message:"Hello from chat"})
+app.get("/health", (req, res) => {
+    res.status(200).json({ status: "ok", service: "chat" })
 })
 
+app.get("/", (req, res) => {
+    res.json({ message: "Hello from chat" })
+})
 
+app.use((req, res, next) => {
+    const expectedKey = process.env.INTERNAL_API_KEY
+    if (expectedKey && req.get("x-internal-key") !== expectedKey) {
+        return res.status(403).json({ message: "Forbidden: invalid internal key" })
+    }
+    next()
+})
 
-app.listen(port,()=>{
+app.use("/", router)
+
+app.listen(port, () => {
     console.log(`Chat Service Started on Port ${port}`)
     connectToDb()
 })
