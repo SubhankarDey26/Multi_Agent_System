@@ -1,3 +1,4 @@
+import mongoose from "mongoose"
 import Conversation from "../models/conversation.model.js"
 import Message from "../models/message.model.js"
 
@@ -89,6 +90,90 @@ export const getMessage=async(req,res)=>{
     {
         return res.status(500).json({
             message:`get message error ${error}`
+        })
+    }
+}
+
+export const deleteConversation=async(req,res)=>{
+    try{
+        const userId=req.headers["x-user-id"]
+        const {conversationId}=req.params
+
+        if(!mongoose.Types.ObjectId.isValid(conversationId)){
+            return res.status(400).json({
+                message:"Invalid conversationId"
+            })
+        }
+
+        const conversation=await Conversation.findById(conversationId)
+        if(!conversation){
+            return res.status(404).json({
+                message:"Conversation not found"
+            })
+        }
+
+        if(conversation.userId && userId && String(conversation.userId)!==String(userId)){
+            return res.status(403).json({
+                message:"Forbidden: You cannot delete this conversation"
+            })
+        }
+
+        const deletedMessages=await Message.deleteMany({conversationId})
+        await Conversation.findByIdAndDelete(conversationId)
+
+        return res.status(200).json({
+            message:"Conversation and messages deleted successfully",
+            conversationId,
+            deletedMessagesCount:deletedMessages.deletedCount ?? 0
+        })
+    }
+    catch(error)
+    {
+        return res.status(500).json({
+            message:`delete conversation error ${error}`
+        })
+    }
+}
+
+export const deleteMessage=async(req,res)=>{
+    try{
+        const userId=req.headers["x-user-id"]
+        const {messageId}=req.params
+
+        if(!mongoose.Types.ObjectId.isValid(messageId)){
+            return res.status(400).json({
+                message:"Invalid messageId"
+            })
+        }
+
+        const msg=await Message.findById(messageId)
+        if(!msg){
+            return res.status(404).json({
+                message:"Message not found"
+            })
+        }
+
+        if(msg.conversationId){
+            const conversation=await Conversation.findById(msg.conversationId)
+            if(conversation?.userId && userId && String(conversation.userId)!==String(userId)){
+                return res.status(403).json({
+                    message:"Forbidden: You cannot delete this message"
+                })
+            }
+        }
+
+        await Message.findByIdAndDelete(messageId)
+
+        return res.status(200).json({
+            message:"Message deleted successfully",
+            messageId,
+            conversationId:msg.conversationId
+        })
+    }
+    catch(error)
+    {
+        return res.status(500).json({
+            message:`delete message error ${error}`
         })
     }
 }

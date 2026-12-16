@@ -76,9 +76,30 @@ export const agentService = {
           ? art.Files
           : [],
       }));
-      return { answer, images, artifacts };
+      return {
+        answer,
+        images,
+        artifacts,
+        userMessageId: data.userMessageId || null,
+        assistantMessageId: data.assistantMessageId || null,
+      };
     }
-    return { answer: '', images: [], artifacts: [] };
+    return {
+      answer: '',
+      images: [],
+      artifacts: [],
+      userMessageId: null,
+      assistantMessageId: null,
+    };
+  },
+
+  /**
+   * Clear cached conversation memory in Redis when a thread or message is deleted.
+   * Backend: DELETE /api/agent/memory/:conversationId
+   */
+  async clearMemory(conversationId) {
+    if (!conversationId) return;
+    await api.delete(`/api/agent/memory/${conversationId}`);
   },
 };
 

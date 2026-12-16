@@ -26,3 +26,9 @@ export const addMessage=async(conversationId,role,content)=>{
     }
     await redis.set(key,JSON.stringify(messages))
 }
+
+export const clearMemory=async(conversationId)=>{
+    if(!conversationId) return
+    const key=`messages -${conversationId}`
+    await redis.del(key)
+}

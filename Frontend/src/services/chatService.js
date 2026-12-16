@@ -58,6 +58,24 @@ export const chatService = {
       return ta - tb;
     });
   },
+
+  /**
+   * Delete a conversation thread and all of its messages.
+   * Backend: DELETE /api/chat/delete-conversation/:conversationId
+   */
+  async deleteConversation(conversationId) {
+    const response = await api.delete(`/api/chat/delete-conversation/${conversationId}`);
+    return response.data;
+  },
+
+  /**
+   * Delete a single message from a conversation thread.
+   * Backend: DELETE /api/chat/delete-message/:messageId
+   */
+  async deleteMessage(messageId) {
+    const response = await api.delete(`/api/chat/delete-message/${messageId}`);
+    return response.data;
+  },
 };
 
 export default chatService;

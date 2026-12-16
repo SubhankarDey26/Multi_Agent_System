@@ -36,7 +36,9 @@ import {
   fetchConversations as fetchConversationsThunk,
   createNewConversation as createNewConversationThunk,
   renameConversation as renameConversationThunk,
+  deleteConversation as deleteConversationThunk,
   fetchMessages as fetchMessagesThunk,
+  deleteMessage as deleteMessageThunk,
   sendAgentPrompt as sendAgentPromptThunk,
 } from './slices/chatSlice';
 import authService from '../services/authService';
@@ -274,9 +276,25 @@ export const useAppStore = () => {
     [dispatch]
   );
 
+  const deleteConversation = useCallback(
+    async (conversationId) => {
+      return await dispatch(deleteConversationThunk(conversationId)).unwrap();
+    },
+    [dispatch]
+  );
+
   const fetchMessages = useCallback(
     async (conversationId) => {
       return await dispatch(fetchMessagesThunk(conversationId)).unwrap();
+    },
+    [dispatch]
+  );
+
+  const deleteMessage = useCallback(
+    async (conversationId, messageKey, dbId) => {
+      return await dispatch(
+        deleteMessageThunk({ conversationId, messageKey, dbId })
+      ).unwrap();
     },
     [dispatch]
   );
@@ -367,7 +385,9 @@ export const useAppStore = () => {
     fetchConversations,
     createNewConversation,
     renameConversation,
+    deleteConversation,
     fetchMessages,
+    deleteMessage,
     sendAgentPrompt,
     addMessage,
     clearMessages,

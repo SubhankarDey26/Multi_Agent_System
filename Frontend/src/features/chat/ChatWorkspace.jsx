@@ -24,6 +24,7 @@ import {
   Database,
   X,
   Clock,
+  Trash2,
 } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
 import MarkdownRenderer from '../../components/chat/MarkdownRenderer';
@@ -196,7 +197,9 @@ export const ChatWorkspace = () => {
     rateLimitsByAgent,
     clearAgentRateLimit,
     fetchMessages,
+    deleteMessage,
     sendAgentPrompt,
+    requestConfirm,
     showToast,
     user,
   } = useAppStore();
@@ -209,6 +212,7 @@ export const ChatWorkspace = () => {
 
   const [inputValue, setInputValue] = useState('');
   const [copiedId, setCopiedId] = useState(null);
+  const [deletingMsgKey, setDeletingMsgKey] = useState(null);
   const [showScrollBottom, setShowScrollBottom] = useState(false);
   const [attachedFile, setAttachedFile] = useState(null);
   const [sendingKind, setSendingKind] = useState(null);
@@ -481,6 +485,27 @@ export const ChatWorkspace = () => {
     setTimeout(() => setCopiedId(null), 1500);
   };
 
+  const handleDeleteMessage = (msgKey, msg) => {
+    if (!currentConversationId || deletingMsgKey === msgKey) return;
+
+    requestConfirm({
+      title: 'Delete Message?',
+      message: 'This message will be permanently deleted from this thread and the database.',
+      confirmText: 'Delete Message',
+      onConfirm: async () => {
+        setDeletingMsgKey(msgKey);
+        try {
+          await deleteMessage(currentConversationId, msgKey, msg._id);
+          showToast('Message deleted', 'success');
+        } catch (err) {
+          showToast(err || 'Failed to delete message', 'error');
+        } finally {
+          setDeletingMsgKey(null);
+        }
+      },
+    });
+  };
+
   const hasArtifactOpen = Boolean(
     activeArtifact && Array.isArray(activeArtifact.files) && activeArtifact.files.length > 0
   );
@@ -672,20 +697,39 @@ export const ChatWorkspace = () => {
                       }`}
                     >
                       <span>{formatTimestamp(msg.createdAt || msg.timestamp)}</span>
-                      {!isUser && (
+                      <div className="flex items-center gap-1.5 opacity-100 lg:opacity-0 lg:group-hover:opacity-100 transition-opacity">
+                        {!isUser && (
+                          <button
+                            type="button"
+                            onClick={() => handleCopyMessage(msgKey, msg.content)}
+                            className="p-0.5 rounded text-[#94A3B8] hover:text-[#F1F5F9] transition-colors cursor-pointer"
+                            title="Copy response"
+                          >
+                            {copiedId === msgKey ? (
+                              <Check className="w-3 h-3 text-emerald-400" />
+                            ) : (
+                              <Copy className="w-3 h-3" />
+                            )}
+                          </button>
+                        )}
                         <button
                           type="button"
-                          onClick={() => handleCopyMessage(msgKey, msg.content)}
-                          className="opacity-0 group-hover:opacity-100 flex items-center gap-1 text-[#94A3B8] hover:text-[#F1F5F9] transition-opacity"
-                          title="Copy response"
+                          onClick={() => handleDeleteMessage(msgKey, msg)}
+                          disabled={deletingMsgKey === msgKey}
+                          className={`p-0.5 rounded transition-colors cursor-pointer disabled:opacity-50 ${
+                            isUser
+                              ? 'text-black/60 hover:text-red-900 hover:bg-black/10'
+                              : 'text-[#94A3B8] hover:text-red-400 hover:bg-red-500/10'
+                          }`}
+                          title="Delete message"
                         >
-                          {copiedId === msgKey ? (
-                            <Check className="w-3 h-3 text-emerald-400" />
+                          {deletingMsgKey === msgKey ? (
+                            <Loader2 className="w-3 h-3 animate-spin" />
                           ) : (
-                            <Copy className="w-3 h-3" />
+                            <Trash2 className="w-3 h-3" />
                           )}
                         </button>
-                      )}
+                      </div>
                     </div>
                   </div>
 

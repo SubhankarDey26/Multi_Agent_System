@@ -1,6 +1,6 @@
 import axios from "axios"
 import {graph} from "../graph/graph.js"
-import { addMessage } from "../config/memory.js"
+import { addMessage, clearMemory } from "../config/memory.js"
 
 export const agent=async (req,res)=>{
     try{
@@ -30,7 +30,7 @@ export const agent=async (req,res)=>{
                 file
             })
             const response = result.aiResponse ?? ""
-            await axios.post(`${process.env.CHAT_SERVICE}/save-message`,
+            const { data: savedUserMsg } = await axios.post(`${process.env.CHAT_SERVICE}/save-message`,
             {
                 conversationId,
                 role:"user",
@@ -38,7 +38,7 @@ export const agent=async (req,res)=>{
             })
             await addMessage(conversationId,"user",safePrompt)
             await addMessage(conversationId,"assistant",response)
-              await axios.post(`${process.env.CHAT_SERVICE}/save-message`,
+            const { data: savedAssistantMsg } = await axios.post(`${process.env.CHAT_SERVICE}/save-message`,
             {
                 conversationId,
                 role:"assistant",
@@ -50,7 +50,9 @@ export const agent=async (req,res)=>{
             return res.status(200).json({
                 answer:result?.aiResponse,
                 images:result?.images,
-                artifacts:result?.artifacts
+                artifacts:result?.artifacts,
+                userMessageId: savedUserMsg?._id || null,
+                assistantMessageId: savedAssistantMsg?._id || null
             })
     }
     catch(error)
@@ -68,3 +70,17 @@ export const agent=async (req,res)=>{
         })
     }
 }
+
+export const clearConversationMemory = async (req, res) => {
+    try {
+        const userId = req.get("x-user-id");
+        if (!userId) {
+            return res.status(401).json({ message: "Unauthorized" });
+        }
+        const { conversationId } = req.params;
+        await clearMemory(conversationId);
+        return res.status(200).json({ message: "Conversation memory cleared", conversationId });
+    } catch (error) {
+        return res.status(500).json({ message: `Clear memory error ${error}` });
+    }
+};

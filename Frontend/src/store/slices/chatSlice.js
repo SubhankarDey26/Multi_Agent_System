@@ -140,6 +140,63 @@ export const fetchMessages = createAsyncThunk(
   }
 );
 
+const isMongoObjectId = (val) => /^[0-9a-fA-F]{24}$/.test(String(val || ''));
+
+/**
+ * Delete a conversation thread and all of its messages from DB and cache.
+ */
+export const deleteConversation = createAsyncThunk(
+  'chat/deleteConversation',
+  async (conversationId, { rejectWithValue }) => {
+    try {
+      if (isMongoObjectId(conversationId)) {
+        try {
+          await chatService.deleteConversation(conversationId);
+        } catch (err) {
+          if (err.response?.status !== 404) {
+            throw err;
+          }
+        }
+        agentService.clearMemory(conversationId).catch(() => {});
+      }
+      return { conversationId };
+    } catch (err) {
+      return rejectWithValue(err.response?.data?.message || err.message || 'Failed to delete conversation');
+    }
+  }
+);
+
+/**
+ * Delete an individual message from a thread in DB and UI state.
+ */
+export const deleteMessage = createAsyncThunk(
+  'chat/deleteMessage',
+  async ({ conversationId, messageKey, dbId }, { rejectWithValue }) => {
+    try {
+      const targetDbId = isMongoObjectId(dbId)
+        ? dbId
+        : isMongoObjectId(messageKey)
+        ? messageKey
+        : null;
+
+      if (targetDbId) {
+        try {
+          await chatService.deleteMessage(targetDbId);
+        } catch (err) {
+          if (err.response?.status !== 404) {
+            throw err;
+          }
+        }
+        agentService.clearMemory(conversationId).catch(() => {});
+      }
+
+      return { conversationId, messageKey, dbId: targetDbId };
+    } catch (err) {
+      return rejectWithValue(err.response?.data?.message || err.message || 'Failed to delete message');
+    }
+  }
+);
+
 /**
  * Send a prompt to the Agent Service (/api/agent/chat).
  * Ensures a conversation exists first, adds optimistic user message,
@@ -212,7 +269,13 @@ export const sendAgentPrompt = createAsyncThunk(
         (selectedAgent === 'auto' || selectedAgent === 'pdf');
 
       // 3. Call backend Agent Service (/api/agent/chat)
-      const { answer, images, artifacts } = await agentService.sendPrompt(
+      const {
+        answer,
+        images,
+        artifacts,
+        userMessageId,
+        assistantMessageId,
+      } = await agentService.sendPrompt(
         prompt || '',
         activeConvId,
         selectedAgent,
@@ -224,6 +287,16 @@ export const sendAgentPrompt = createAsyncThunk(
           ...(shouldUsePdfRag ? { usePdfRag: true } : {}),
         }
       );
+
+      if (userMessageId) {
+        dispatch(
+          assignMessageDbId({
+            conversationId: activeConvId,
+            tempId: userMessage.id,
+            dbId: userMessageId,
+          })
+        );
+      }
 
       if (isPdfFile && file?.name) {
         dispatch(
@@ -239,7 +312,8 @@ export const sendAgentPrompt = createAsyncThunk(
         : [];
 
       const assistantMessage = {
-        id: `assistant-${Date.now()}`,
+        ...(assistantMessageId ? { _id: assistantMessageId } : {}),
+        id: assistantMessageId || `assistant-${Date.now()}`,
         conversationId: activeConvId,
         role: 'assistant',
         content: answer || 'No response received from agent.',
@@ -382,6 +456,17 @@ export const chatSlice = createSlice({
       }
       state.messagesMap[conversationId].push(message);
       persistMessagesMap(state.messagesMap);
+    },
+    assignMessageDbId: (state, action) => {
+      const { conversationId, tempId, dbId } = action.payload || {};
+      if (!conversationId || !tempId || !dbId) return;
+      const list = state.messagesMap[conversationId];
+      if (!Array.isArray(list)) return;
+      const target = list.find((m) => m.id === tempId);
+      if (target) {
+        target._id = dbId;
+        persistMessagesMap(state.messagesMap);
+      }
     },
     updateConversationTitleLocal: (state, action) => {
       const { id, title } = action.payload;
@@ -531,6 +616,55 @@ export const chatSlice = createSlice({
           action.payload?.status === 429
             ? null
             : action.payload?.message || 'Failed to send prompt';
+      })
+      // deleteConversation
+      .addCase(deleteConversation.fulfilled, (state, action) => {
+        const { conversationId } = action.payload;
+        state.conversations = state.conversations.filter((c) => c._id !== conversationId);
+
+        if (state.messagesMap[conversationId]) {
+          delete state.messagesMap[conversationId];
+          persistMessagesMap(state.messagesMap);
+        }
+
+        if (state.pdfFilesByConversation[conversationId]) {
+          delete state.pdfFilesByConversation[conversationId];
+          persistPdfContext(state.pdfFilesByConversation);
+        }
+
+        if (state.currentConversationId === conversationId) {
+          const nextId = state.conversations[0]?._id || null;
+          state.currentConversationId = nextId;
+          state.activeArtifact = null;
+          if (nextId) {
+            localStorage.setItem(TASK_ID_KEY, nextId);
+          } else {
+            localStorage.removeItem(TASK_ID_KEY);
+          }
+        }
+      })
+      // deleteMessage
+      .addCase(deleteMessage.fulfilled, (state, action) => {
+        const { conversationId, messageKey, dbId } = action.payload;
+        const list = state.messagesMap[conversationId];
+        if (!Array.isArray(list)) return;
+
+        const removed = list.find(
+          (m) =>
+            (m._id && (m._id === dbId || m._id === messageKey)) ||
+            (m.id && m.id === messageKey)
+        );
+
+        state.messagesMap[conversationId] = list.filter((m) => m !== removed);
+        persistMessagesMap(state.messagesMap);
+
+        if (
+          removed?.artifacts?.length &&
+          state.activeArtifact &&
+          removed.artifacts.some((art) => art.id === state.activeArtifact.id)
+        ) {
+          state.activeArtifact = null;
+        }
       });
   },
 });
@@ -548,6 +682,7 @@ export const {
   closeArtifactPanel,
   setCurrentConversationId,
   addMessage,
+  assignMessageDbId,
   updateConversationTitleLocal,
   clearMessages,
   resetChatState,

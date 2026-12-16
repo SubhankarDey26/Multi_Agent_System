@@ -1,5 +1,5 @@
 import { useState, useMemo } from 'react';
-import { MessageSquare, Pencil, Check, X, Loader2 } from 'lucide-react';
+import { MessageSquare, Pencil, Check, X, Loader2, Trash2 } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
 
 function groupConversationsByDate(conversations) {
@@ -37,11 +37,14 @@ export const ConversationList = ({ onSelectConversation }) => {
     currentConversationId,
     isLoadingConversations,
     renameConversation,
+    deleteConversation,
+    requestConfirm,
     showToast,
   } = useAppStore();
 
   const [editingId, setEditingId] = useState(null);
   const [draftTitle, setDraftTitle] = useState('');
+  const [deletingId, setDeletingId] = useState(null);
 
   const grouped = useMemo(
     () => groupConversationsByDate(conversations),
@@ -74,6 +77,28 @@ export const ConversationList = ({ onSelectConversation }) => {
     } finally {
       setEditingId(null);
     }
+  };
+
+  const handleDeleteClick = (e, conv) => {
+    e.stopPropagation();
+    if (!conv?._id || deletingId === conv._id) return;
+
+    requestConfirm({
+      title: 'Delete Conversation?',
+      message: `"${conv.title || 'New Chat'}" and all messages inside it will be permanently deleted from the database.`,
+      confirmText: 'Delete Thread',
+      onConfirm: async () => {
+        setDeletingId(conv._id);
+        try {
+          await deleteConversation(conv._id);
+          showToast('Conversation deleted', 'success');
+        } catch (err) {
+          showToast(err || 'Failed to delete conversation', 'error');
+        } finally {
+          setDeletingId(null);
+        }
+      },
+    });
   };
 
   if (isLoadingConversations && conversations.length === 0) {
@@ -160,14 +185,29 @@ export const ConversationList = ({ onSelectConversation }) => {
                     </button>
                   </div>
                 ) : (
-                  <button
-                    type="button"
-                    onClick={(e) => startEditing(e, conv)}
-                    className="opacity-0 group-hover:opacity-100 p-1 rounded text-[#94A3B8] hover:text-[#F1F5F9] hover:bg-[#232B3E] transition-opacity shrink-0"
-                    title="Rename conversation"
-                  >
-                    <Pencil className="w-3 h-3" />
-                  </button>
+                  <div className="flex items-center gap-0.5 shrink-0 opacity-100 lg:opacity-0 lg:group-hover:opacity-100 transition-opacity">
+                    <button
+                      type="button"
+                      onClick={(e) => startEditing(e, conv)}
+                      className="p-1 rounded text-[#94A3B8] hover:text-[#F1F5F9] hover:bg-[#232B3E] transition-colors cursor-pointer"
+                      title="Rename conversation"
+                    >
+                      <Pencil className="w-3 h-3" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => handleDeleteClick(e, conv)}
+                      disabled={deletingId === conv._id}
+                      className="p-1 rounded text-[#94A3B8] hover:text-red-400 hover:bg-red-500/10 transition-colors cursor-pointer disabled:opacity-50"
+                      title="Delete conversation"
+                    >
+                      {deletingId === conv._id ? (
+                        <Loader2 className="w-3 h-3 animate-spin text-red-400" />
+                      ) : (
+                        <Trash2 className="w-3 h-3" />
+                      )}
+                    </button>
+                  </div>
                 )}
               </div>
             );
