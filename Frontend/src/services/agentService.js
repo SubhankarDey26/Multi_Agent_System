@@ -5,10 +5,10 @@ import api from '../../utils/axios.js';
  */
 export const agentService = {
   /**
-   * Send a user prompt (and optional uploaded image File) to /api/agent/chat.
-   * When an image file is attached:
-   * - In 'auto' mode -> backend auto-routes to ImageAnalyzer
-   * - In 'vision' (Image) mode -> explicitly targets ImageAnalyzer
+   * Send a user prompt (and optional uploaded image or PDF File) to /api/agent/chat.
+   * - Image in 'auto' -> backend auto-routes to ImageAnalyzer; in 'vision' -> targets ImageAnalyzer
+   * - PDF in 'auto' -> backend auto-routes to pdfRag; in 'pdf' -> targets pdfRag
+   * - Follow-up question with usePdfRag -> targets pdfRag
    * Returns { answer, images, artifacts }.
    */
   async sendPrompt(prompt, conversationId, agent = 'auto', options = {}) {
@@ -19,16 +19,29 @@ export const agentService = {
       formData.append('file', options.file);
       formData.append('prompt', prompt || '');
       formData.append('conversationId', conversationId);
-      formData.append('agent', agent === 'vision' ? 'ImageAnalyzer' : agent);
+
+      const isPdfFile =
+        options.file.type === 'application/pdf' ||
+        String(options.file.name || '').toLowerCase().endsWith('.pdf');
+
+      let targetAgent = agent;
+      if (isPdfFile && agent === 'pdf') {
+        targetAgent = 'pdfRag';
+      } else if (!isPdfFile && agent === 'vision') {
+        targetAgent = 'ImageAnalyzer';
+      }
+
+      formData.append('agent', targetAgent);
 
       response = await api.post('/api/agent/chat', formData, {
         timeout: 90000,
       });
     } else {
+      const targetAgent = options?.usePdfRag ? 'pdfRag' : agent;
       const payload = {
         prompt,
         conversationId,
-        agent,
+        agent: targetAgent,
       };
       if (options?.slideCount) {
         payload.slideCount = options.slideCount;

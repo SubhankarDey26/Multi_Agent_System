@@ -19,6 +19,9 @@ import {
   Layers,
   ExternalLink,
   ImagePlus,
+  FileUp,
+  Paperclip,
+  Database,
   X,
 } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
@@ -77,7 +80,7 @@ const AGENT_PLACEHOLDERS = {
   auto: 'Ask Anything...',
   chat: 'Message Chat Agent...',
   coding: 'Ask a coding question or describe a project to build...',
-  pdf: 'Describe the PDF document you want to generate...',
+  pdf: 'Describe a PDF to generate, or upload a PDF to ask questions...',
   ppt: 'Describe the presentation deck you want to create...',
   vision: 'Describe an image to generate, or attach an image to analyze...',
   search: 'Search the web for current information...',
@@ -137,6 +140,9 @@ export const ChatWorkspace = () => {
     setPptSlideCount,
     pptStyle,
     setPptStyle,
+    pdfFilesByConversation,
+    usePdfRagContext,
+    setUsePdfRagContext,
     activeArtifact,
     setActiveArtifact,
     closeArtifactPanel,
@@ -159,14 +165,29 @@ export const ChatWorkspace = () => {
   const [inputValue, setInputValue] = useState('');
   const [copiedId, setCopiedId] = useState(null);
   const [showScrollBottom, setShowScrollBottom] = useState(false);
-  const [attachedImage, setAttachedImage] = useState(null);
-  const [sendingImageAnalysis, setSendingImageAnalysis] = useState(false);
+  const [attachedFile, setAttachedFile] = useState(null);
+  const [sendingKind, setSendingKind] = useState(null);
 
   const scrollRef = useRef(null);
   const textareaRef = useRef(null);
   const fileInputRef = useRef(null);
 
   const supportsImageUpload = activeAgent === 'auto' || activeAgent === 'vision';
+  const supportsPdfUpload = activeAgent === 'auto' || activeAgent === 'pdf';
+  const supportsAnyUpload = supportsImageUpload || supportsPdfUpload;
+
+  const indexedPdfs = currentConversationId
+    ? pdfFilesByConversation[currentConversationId] || []
+    : [];
+  const hasIndexedPdf = indexedPdfs.length > 0;
+  const acceptedFileTypes =
+    activeAgent === 'auto'
+      ? 'image/*,.pdf,application/pdf'
+      : activeAgent === 'vision'
+      ? 'image/*'
+      : activeAgent === 'pdf'
+      ? '.pdf,application/pdf'
+      : '';
 
   // Fetch messages from Chat Service whenever active conversation changes
   useEffect(() => {
@@ -204,8 +225,8 @@ export const ChatWorkspace = () => {
     setShowScrollBottom(distanceFromBottom > 140);
   };
 
-  const clearAttachedImage = (revoke = true) => {
-    setAttachedImage((prev) => {
+  const clearAttachedFile = (revoke = true) => {
+    setAttachedFile((prev) => {
       if (revoke && prev?.previewUrl) {
         URL.revokeObjectURL(prev.previewUrl);
       }
@@ -218,28 +239,55 @@ export const ChatWorkspace = () => {
 
   const handleSelectAgent = (modeId) => {
     setActiveAgent(modeId);
-    if (modeId !== 'auto' && modeId !== 'vision') {
-      clearAttachedImage(true);
+    setAttachedFile((prev) => {
+      if (!prev) return null;
+      const allowImage = modeId === 'auto' || modeId === 'vision';
+      const allowPdf = modeId === 'auto' || modeId === 'pdf';
+      const keep =
+        (prev.kind === 'image' && allowImage) || (prev.kind === 'pdf' && allowPdf);
+      if (!keep && prev.previewUrl) {
+        URL.revokeObjectURL(prev.previewUrl);
+      }
+      return keep ? prev : null;
+    });
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
     }
   };
 
-  const handleAttachImageFile = (file) => {
-    if (!file || !supportsImageUpload) return;
-    if (!String(file.type || '').startsWith('image/')) {
-      showToast('Only image files are allowed in Auto / Image mode.', 'error');
+  const handleAttachFile = (file) => {
+    if (!file || !supportsAnyUpload) return;
+
+    const mime = String(file.type || '').toLowerCase();
+    const isPdf =
+      mime === 'application/pdf' ||
+      String(file.name || '').toLowerCase().endsWith('.pdf');
+    const isImage = mime.startsWith('image/');
+
+    if (!isPdf && !isImage) {
+      showToast('Only images and PDF files are supported.', 'error');
+      return;
+    }
+    if (isPdf && !supportsPdfUpload) {
+      showToast('PDF upload is available in Auto or PDF mode.', 'error');
+      return;
+    }
+    if (isImage && !supportsImageUpload) {
+      showToast('Image upload is available in Auto or Image mode.', 'error');
       return;
     }
     if (file.size > 20 * 1024 * 1024) {
-      showToast('Image size must be 20 MB or less.', 'error');
+      showToast('File size must be 20 MB or less.', 'error');
       return;
     }
 
-    const previewUrl = URL.createObjectURL(file);
-    setAttachedImage((prev) => {
+    const previewUrl = isImage ? URL.createObjectURL(file) : null;
+    setAttachedFile((prev) => {
       if (prev?.previewUrl) {
         URL.revokeObjectURL(prev.previewUrl);
       }
       return {
+        kind: isPdf ? 'pdf' : 'image',
         file,
         previewUrl,
         name: file.name,
@@ -248,32 +296,54 @@ export const ChatWorkspace = () => {
     });
   };
 
+  const isAttachmentAllowedFor = (agentId, attachment) => {
+    if (!attachment?.file) return false;
+    if (attachment.kind === 'pdf') return agentId === 'auto' || agentId === 'pdf';
+    if (attachment.kind === 'image') return agentId === 'auto' || agentId === 'vision';
+    return false;
+  };
+
   const submitPrompt = async (promptText, overrideAgent) => {
     const trimmed = String(promptText || '').trim();
     const targetAgent = overrideAgent || activeAgent;
-    const canSendImage =
-      (targetAgent === 'auto' || targetAgent === 'vision') && attachedImage?.file;
+    const canSendAttachment = isAttachmentAllowedFor(targetAgent, attachedFile);
 
-    if ((!trimmed && !canSendImage) || isSending) return;
+    if ((!trimmed && !canSendAttachment) || isSending) return;
 
     if (overrideAgent) {
       handleSelectAgent(overrideAgent);
     }
 
-    const imagePayload = canSendImage ? attachedImage : null;
+    const filePayload = canSendAttachment ? attachedFile : null;
+    const queryExistingPdf =
+      !filePayload &&
+      hasIndexedPdf &&
+      usePdfRagContext &&
+      (targetAgent === 'auto' || targetAgent === 'pdf');
+
     setInputValue('');
-    if (imagePayload) {
+    if (filePayload) {
       // Keep previewUrl alive for the rendered user message bubble; clear attachment UI
-      clearAttachedImage(false);
+      clearAttachedFile(false);
     }
-    setSendingImageAnalysis(Boolean(imagePayload));
+
+    setSendingKind(
+      filePayload?.kind === 'pdf'
+        ? 'pdf-upload'
+        : filePayload?.kind === 'image'
+        ? 'image'
+        : queryExistingPdf
+        ? 'pdf-query'
+        : null
+    );
 
     try {
       await sendAgentPrompt(trimmed, currentConversationId, targetAgent, {
         ...(targetAgent === 'ppt' ? { slideCount: pptSlideCount, pptStyle } : {}),
-        ...(imagePayload
-          ? { file: imagePayload.file, imagePreviewUrl: imagePayload.previewUrl }
+        ...(filePayload
+          ? { file: filePayload.file, imagePreviewUrl: filePayload.previewUrl }
           : {}),
+        ...(queryExistingPdf ? { usePdfRag: true } : {}),
       });
     } catch (err) {
       showToast(
@@ -281,7 +351,7 @@ export const ChatWorkspace = () => {
         'error'
       );
     } finally {
-      setSendingImageAnalysis(false);
+      setSendingKind(null);
     }
   };
 
@@ -395,6 +465,13 @@ export const ChatWorkspace = () => {
                             <span>{msg.uploadedImage.name}</span>
                           </div>
                         ) : null}
+                        {msg.uploadedPdf?.name && (
+                          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-black/20 border border-black/15 text-xs">
+                            <FileText className="w-3.5 h-3.5 shrink-0" />
+                            <span className="truncate max-w-[240px]">{msg.uploadedPdf.name}</span>
+                            <span className="text-[10px] opacity-75 font-mono">PDF RAG</span>
+                          </div>
+                        )}
                         {msg.content && <p className="whitespace-pre-wrap">{msg.content}</p>}
                       </div>
                     ) : (
@@ -522,8 +599,12 @@ export const ChatWorkspace = () => {
                 <div className="rounded-2xl rounded-tl-sm px-5 py-3.5 bg-[#181D2A] border border-[#232B3E] text-[#94A3B8] flex items-center gap-2">
                   <Loader2 className="w-4 h-4 animate-spin text-[#8B7CFF]" />
                   <span>
-                    {sendingImageAnalysis
+                    {sendingKind === 'image'
                       ? 'Analyzing image with Gemini…'
+                      : sendingKind === 'pdf-upload'
+                      ? 'Indexing PDF into Zilliz & answering…'
+                      : sendingKind === 'pdf-query'
+                      ? 'Searching PDF knowledge base in Zilliz…'
                       : activeAgent === 'vision'
                       ? 'Generating image & uploading to S3…'
                       : activeAgent === 'pdf'
@@ -566,13 +647,13 @@ export const ChatWorkspace = () => {
         <form
           onSubmit={handleSend}
           onDragOver={(e) => {
-            if (supportsImageUpload) e.preventDefault();
+            if (supportsAnyUpload) e.preventDefault();
           }}
           onDrop={(e) => {
-            if (!supportsImageUpload) return;
+            if (!supportsAnyUpload) return;
             e.preventDefault();
             const droppedFile = e.dataTransfer?.files?.[0];
-            if (droppedFile) handleAttachImageFile(droppedFile);
+            if (droppedFile) handleAttachFile(droppedFile);
           }}
           className="max-w-4xl mx-auto relative rounded-2xl bg-[#121620] border border-[#232B3E] focus-within:border-[#8B7CFF]/60 shadow-lg transition-all"
         >
@@ -651,29 +732,38 @@ export const ChatWorkspace = () => {
             </div>
           )}
 
-          {/* Uploaded Image Preview Chip (Auto & Image sections only) */}
-          {supportsImageUpload && attachedImage && (
+          {/* Uploaded File Preview Chip (Image in Auto/Image, PDF in Auto/PDF) */}
+          {supportsAnyUpload && attachedFile && (
             <div className="px-4 pt-3">
               <div className="inline-flex items-center gap-3 p-2 pr-3 rounded-xl bg-[#181D2A] border border-[#8B7CFF]/40 max-w-full">
-                <img
-                  src={attachedImage.previewUrl}
-                  alt={attachedImage.name}
-                  className="w-11 h-11 rounded-lg object-cover border border-[#232B3E] shrink-0"
-                />
+                {attachedFile.kind === 'image' ? (
+                  <img
+                    src={attachedFile.previewUrl}
+                    alt={attachedFile.name}
+                    className="w-11 h-11 rounded-lg object-cover border border-[#232B3E] shrink-0"
+                  />
+                ) : (
+                  <div className="w-11 h-11 rounded-lg bg-rose-500/15 border border-rose-500/30 flex items-center justify-center text-rose-400 shrink-0">
+                    <FileText className="w-5 h-5" />
+                  </div>
+                )}
                 <div className="min-w-0">
-                  <p className="text-xs font-medium text-[#F1F5F9] truncate max-w-[200px]">
-                    {attachedImage.name}
+                  <p className="text-xs font-medium text-[#F1F5F9] truncate max-w-[220px]">
+                    {attachedFile.name}
                   </p>
                   <p className="text-[10px] text-[#94A3B8]">
-                    {attachedImage.sizeLabel} • Image Analyzer (Gemini)
+                    {attachedFile.sizeLabel} •{' '}
+                    {attachedFile.kind === 'pdf'
+                      ? 'PDF RAG (Zilliz + Groq)'
+                      : 'Image Analyzer (Gemini)'}
                   </p>
                 </div>
                 <button
                   type="button"
-                  onClick={() => clearAttachedImage(true)}
+                  onClick={() => clearAttachedFile(true)}
                   disabled={isSending}
                   className="p-1 rounded-lg text-[#94A3B8] hover:text-red-400 hover:bg-[#121620] transition-colors cursor-pointer"
-                  title="Remove image"
+                  title="Remove attachment"
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
@@ -694,7 +784,7 @@ export const ChatWorkspace = () => {
                   const pastedFile = item.getAsFile();
                   if (pastedFile) {
                     e.preventDefault();
-                    handleAttachImageFile(pastedFile);
+                    handleAttachFile(pastedFile);
                     break;
                   }
                 }
@@ -707,8 +797,12 @@ export const ChatWorkspace = () => {
               }
             }}
             placeholder={
-              supportsImageUpload && attachedImage
+              attachedFile?.kind === 'pdf'
+                ? 'Ask any question about this PDF...'
+                : attachedFile?.kind === 'image'
                 ? 'Ask a question about this image...'
+                : supportsPdfUpload && hasIndexedPdf && usePdfRagContext
+                ? `Ask any question about ${indexedPdfs[indexedPdfs.length - 1]}...`
                 : AGENT_PLACEHOLDERS[activeMode.id] || `Message ${activeMode.label} Agent...`
             }
             rows={1}
@@ -717,17 +811,17 @@ export const ChatWorkspace = () => {
           />
 
           {/* Bottom Composer Controls */}
-          <div className="flex items-center justify-between px-3 pb-2.5">
-            <div>
-              {supportsImageUpload && (
+          <div className="flex flex-wrap items-center justify-between gap-2 px-3 pb-2.5">
+            <div className="flex flex-wrap items-center gap-2">
+              {supportsAnyUpload && (
                 <>
                   <input
                     ref={fileInputRef}
                     type="file"
-                    accept="image/*"
+                    accept={acceptedFileTypes}
                     onChange={(e) => {
                       const picked = e.target.files?.[0];
-                      if (picked) handleAttachImageFile(picked);
+                      if (picked) handleAttachFile(picked);
                     }}
                     className="hidden"
                   />
@@ -736,22 +830,62 @@ export const ChatWorkspace = () => {
                     onClick={() => fileInputRef.current?.click()}
                     disabled={isSending}
                     className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[#181D2A] hover:bg-[#232B3E] text-[#94A3B8] hover:text-[#F1F5F9] border border-[#232B3E] hover:border-[#8B7CFF]/40 text-xs font-medium transition-all cursor-pointer disabled:opacity-50"
-                    title="Upload an image for Gemini Image Analyzer"
+                    title={
+                      activeAgent === 'auto'
+                        ? 'Upload an Image or PDF'
+                        : activeAgent === 'pdf'
+                        ? 'Upload a PDF for Q&A (RAG)'
+                        : 'Upload an image for Gemini Image Analyzer'
+                    }
                   >
-                    <ImagePlus className="w-3.5 h-3.5 text-[#8B7CFF]" />
-                    <span className="hidden sm:inline">Upload Image</span>
+                    {activeAgent === 'auto' ? (
+                      <Paperclip className="w-3.5 h-3.5 text-[#8B7CFF]" />
+                    ) : activeAgent === 'pdf' ? (
+                      <FileUp className="w-3.5 h-3.5 text-rose-400" />
+                    ) : (
+                      <ImagePlus className="w-3.5 h-3.5 text-[#8B7CFF]" />
+                    )}
+                    <span className="hidden sm:inline">
+                      {activeAgent === 'auto'
+                        ? 'Attach Image / PDF'
+                        : activeAgent === 'pdf'
+                        ? 'Upload PDF'
+                        : 'Upload Image'}
+                    </span>
                   </button>
                 </>
               )}
+
+              {supportsPdfUpload && hasIndexedPdf && !attachedFile && (
+                <button
+                  type="button"
+                  onClick={() => setUsePdfRagContext(!usePdfRagContext)}
+                  disabled={isSending}
+                  title="Toggle querying your uploaded PDF(s) in this conversation"
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[11px] font-medium border transition-all cursor-pointer ${
+                    usePdfRagContext
+                      ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40'
+                      : 'bg-[#181D2A] text-[#94A3B8] border-[#232B3E] hover:text-[#F1F5F9]'
+                  }`}
+                >
+                  <Database className="w-3 h-3" />
+                  <span className="truncate max-w-[170px]">
+                    PDF Q&amp;A: {usePdfRagContext ? indexedPdfs[indexedPdfs.length - 1] : 'Off'}
+                  </span>
+                </button>
+              )}
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 ml-auto">
               <span className="text-[10px] text-[#94A3B8]/50 hidden sm:inline">
                 Enter to send · Shift+Enter for new line
               </span>
               <button
                 type="submit"
-                disabled={(!inputValue.trim() && !(supportsImageUpload && attachedImage)) || isSending}
+                disabled={
+                  (!inputValue.trim() && !isAttachmentAllowedFor(activeAgent, attachedFile)) ||
+                  isSending
+                }
                 className="p-2 rounded-xl bg-[#8B7CFF] hover:bg-[#7C6BF0] text-[#0B0D12] transition-all disabled:opacity-30 disabled:cursor-not-allowed shadow-md cursor-pointer"
                 title="Send Prompt"
               >

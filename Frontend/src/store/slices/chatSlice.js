@@ -4,6 +4,7 @@ import agentService from '../../services/agentService';
 
 const TASK_ID_KEY = 'cortex_current_task_id';
 const MESSAGES_MAP_KEY = 'cortex_messages_map';
+const PDF_CONTEXT_KEY = 'cortex_pdf_context_map';
 
 const getInitialTaskId = () => {
   return localStorage.getItem(TASK_ID_KEY) || null;
@@ -17,6 +18,24 @@ const getInitialMessages = () => {
     console.warn('Failed to parse cortex_messages_map from localStorage:', err);
   }
   return {};
+};
+
+const getInitialPdfContext = () => {
+  try {
+    const saved = localStorage.getItem(PDF_CONTEXT_KEY);
+    if (saved) return JSON.parse(saved);
+  } catch (err) {
+    console.warn('Failed to parse cortex_pdf_context_map from localStorage:', err);
+  }
+  return {};
+};
+
+const persistPdfContext = (pdfMap) => {
+  try {
+    localStorage.setItem(PDF_CONTEXT_KEY, JSON.stringify(pdfMap));
+  } catch (err) {
+    console.warn('Failed to persist PDF context to localStorage:', err);
+  }
 };
 
 const persistMessagesMap = (messagesMap) => {
@@ -103,7 +122,7 @@ export const fetchMessages = createAsyncThunk(
 export const sendAgentPrompt = createAsyncThunk(
   'chat/sendAgentPrompt',
   async (
-    { prompt, conversationId, agent, slideCount, pptStyle, file, imagePreviewUrl },
+    { prompt, conversationId, agent, slideCount, pptStyle, file, imagePreviewUrl, usePdfRag },
     { dispatch, getState, rejectWithValue }
   ) => {
     let activeConvId = conversationId;
@@ -111,10 +130,20 @@ export const sendAgentPrompt = createAsyncThunk(
     const selectedAgent = agent || chatState.activeAgent || 'auto';
     const selectedSlideCount = slideCount || chatState.pptSlideCount || 5;
     const selectedPptStyle = pptStyle || chatState.pptStyle || 'professional';
+
+    const isPdfFile = Boolean(
+      file &&
+        (file.type === 'application/pdf' ||
+          String(file.name || '').toLowerCase().endsWith('.pdf'))
+    );
+    const isImageFile = Boolean(file && !isPdfFile);
+
     const displayPrompt =
       prompt && prompt.trim()
         ? prompt.trim()
-        : file
+        : isPdfFile
+        ? `Summarize and analyze PDF: ${file.name}`
+        : isImageFile
         ? `Analyze uploaded image: ${file.name}`
         : '';
 
@@ -131,10 +160,15 @@ export const sendAgentPrompt = createAsyncThunk(
         conversationId: activeConvId,
         role: 'user',
         content: displayPrompt,
-        uploadedImage: file
+        uploadedImage: isImageFile
           ? {
               name: file.name,
               previewUrl: imagePreviewUrl || null,
+            }
+          : null,
+        uploadedPdf: isPdfFile
+          ? {
+              name: file.name,
             }
           : null,
         agent: selectedAgent,
@@ -142,8 +176,15 @@ export const sendAgentPrompt = createAsyncThunk(
       };
       dispatch(addMessage({ conversationId: activeConvId, message: userMessage }));
 
+      const hasIndexedPdf =
+        (chatState.pdfFilesByConversation?.[activeConvId]?.length || 0) > 0;
+      const shouldUsePdfRag =
+        !file &&
+        Boolean(usePdfRag ?? chatState.usePdfRagContext) &&
+        hasIndexedPdf &&
+        (selectedAgent === 'auto' || selectedAgent === 'pdf');
+
       // 3. Call backend Agent Service (/api/agent/chat)
-      // Note: agent.controller.js saves both user and assistant messages in Chat Service
       const { answer, images, artifacts } = await agentService.sendPrompt(
         prompt || '',
         activeConvId,
@@ -153,8 +194,18 @@ export const sendAgentPrompt = createAsyncThunk(
             ? { slideCount: selectedSlideCount, pptStyle: selectedPptStyle }
             : {}),
           ...(file ? { file } : {}),
+          ...(shouldUsePdfRag ? { usePdfRag: true } : {}),
         }
       );
+
+      if (isPdfFile && file?.name) {
+        dispatch(
+          registerConversationPdf({
+            conversationId: activeConvId,
+            filename: file.name,
+          })
+        );
+      }
 
       const normalizedArtifacts = Array.isArray(artifacts)
         ? artifacts.filter((a) => Array.isArray(a?.files) && a.files.length > 0)
@@ -216,6 +267,8 @@ const initialState = {
   pptSlideCount: 5,
   pptStyle: 'professional',
   activeArtifact: null,
+  pdfFilesByConversation: getInitialPdfContext(),
+  usePdfRagContext: true,
   messagesMap: getInitialMessages(),
   isLoadingConversations: false,
   isLoadingMessages: false,
@@ -236,6 +289,19 @@ export const chatSlice = createSlice({
     },
     setPptStyle: (state, action) => {
       state.pptStyle = action.payload || 'professional';
+    },
+    setUsePdfRagContext: (state, action) => {
+      state.usePdfRagContext = Boolean(action.payload);
+    },
+    registerConversationPdf: (state, action) => {
+      const { conversationId, filename } = action.payload || {};
+      if (!conversationId || !filename) return;
+      const existing = state.pdfFilesByConversation[conversationId] || [];
+      if (!existing.includes(filename)) {
+        state.pdfFilesByConversation[conversationId] = [...existing, filename];
+        persistPdfContext(state.pdfFilesByConversation);
+      }
+      state.usePdfRagContext = true;
     },
     setActiveArtifact: (state, action) => {
       state.activeArtifact = action.payload || null;
@@ -282,6 +348,8 @@ export const chatSlice = createSlice({
       state.conversations = [];
       state.currentConversationId = null;
       state.activeArtifact = null;
+      state.pdfFilesByConversation = {};
+      state.usePdfRagContext = true;
       state.messagesMap = {};
       state.isLoadingConversations = false;
       state.isLoadingMessages = false;
@@ -289,6 +357,7 @@ export const chatSlice = createSlice({
       state.error = null;
       localStorage.removeItem(TASK_ID_KEY);
       localStorage.removeItem(MESSAGES_MAP_KEY);
+      localStorage.removeItem(PDF_CONTEXT_KEY);
     },
   },
   extraReducers: (builder) => {
@@ -384,6 +453,8 @@ export const {
   setActiveAgent,
   setPptSlideCount,
   setPptStyle,
+  setUsePdfRagContext,
+  registerConversationPdf,
   setActiveArtifact,
   closeArtifactPanel,
   setCurrentConversationId,

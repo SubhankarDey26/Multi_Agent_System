@@ -25,6 +25,7 @@ import {
   setActiveAgent as setActiveAgentAction,
   setPptSlideCount as setPptSlideCountAction,
   setPptStyle as setPptStyleAction,
+  setUsePdfRagContext as setUsePdfRagContextAction,
   setActiveArtifact as setActiveArtifactAction,
   closeArtifactPanel as closeArtifactPanelAction,
   setCurrentConversationId as setCurrentConversationIdAction,
@@ -101,6 +102,8 @@ export const useAppStore = () => {
   const activeAgent = useAppSelector((state) => state.chat.activeAgent);
   const pptSlideCount = useAppSelector((state) => state.chat.pptSlideCount);
   const pptStyle = useAppSelector((state) => state.chat.pptStyle);
+  const pdfFilesByConversation = useAppSelector((state) => state.chat.pdfFilesByConversation);
+  const usePdfRagContext = useAppSelector((state) => state.chat.usePdfRagContext);
   const activeArtifact = useAppSelector((state) => state.chat.activeArtifact);
   const messagesMap = useAppSelector((state) => state.chat.messagesMap);
   const isLoadingConversations = useAppSelector((state) => state.chat.isLoadingConversations);
@@ -222,6 +225,13 @@ export const useAppStore = () => {
     [dispatch]
   );
 
+  const setUsePdfRagContext = useCallback(
+    (enabled) => {
+      dispatch(setUsePdfRagContextAction(enabled));
+    },
+    [dispatch]
+  );
+
   const setActiveArtifact = useCallback(
     (artifact) => {
       dispatch(setActiveArtifactAction(artifact));
@@ -273,6 +283,7 @@ export const useAppStore = () => {
           pptStyle: options.pptStyle,
           file: options.file,
           imagePreviewUrl: options.imagePreviewUrl,
+          usePdfRag: options.usePdfRag,
         })
       ).unwrap();
     },
@@ -308,6 +319,8 @@ export const useAppStore = () => {
     activeAgent,
     pptSlideCount,
     pptStyle,
+    pdfFilesByConversation,
+    usePdfRagContext,
     activeArtifact,
     messagesMap,
     isLoadingConversations,
@@ -336,6 +349,7 @@ export const useAppStore = () => {
     setActiveAgent,
     setPptSlideCount,
     setPptStyle,
+    setUsePdfRagContext,
     setActiveArtifact,
     closeArtifactPanel,
     setCurrentConversationId,

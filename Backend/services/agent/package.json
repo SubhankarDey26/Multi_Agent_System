@@ -20,12 +20,15 @@
     "@langchain/langgraph": "^1.7.7",
     "@langchain/openrouter": "^0.4.28",
     "@langchain/tavily": "^1.2.1",
+    "@langchain/textsplitters": "^1.0.2",
+    "@zilliz/milvus2-sdk-node": "^3.0.11",
     "axios": "^1.22.0",
     "dotenv": "^18.0.10",
     "express": "^5.3.0",
     "mongoose": "^9.13.2",
     "multer": "^2.5.0",
     "nodemon": "^3.1.14",
+    "pdf-parse": "^2.4.5",
     "pdfkit": "^0.21.0",
     "pptxgenjs": "^4.0.1"
   }

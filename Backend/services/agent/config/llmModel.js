@@ -42,6 +42,8 @@ export const getModel=async(agent)=>{
             return groq
         case "pdf":
             return gemini
+        case "pdfrag":
+            return groq
         case "ppt":
             return gemini
         case "imageanalyzer":
