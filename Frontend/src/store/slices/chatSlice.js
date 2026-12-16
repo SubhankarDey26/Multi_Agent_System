@@ -5,6 +5,7 @@ import agentService from '../../services/agentService';
 const TASK_ID_KEY = 'cortex_current_task_id';
 const MESSAGES_MAP_KEY = 'cortex_messages_map';
 const PDF_CONTEXT_KEY = 'cortex_pdf_context_map';
+const RATE_LIMITS_KEY = 'cortex_rate_limits';
 
 const getInitialTaskId = () => {
   return localStorage.getItem(TASK_ID_KEY) || null;
@@ -35,6 +36,32 @@ const persistPdfContext = (pdfMap) => {
     localStorage.setItem(PDF_CONTEXT_KEY, JSON.stringify(pdfMap));
   } catch (err) {
     console.warn('Failed to persist PDF context to localStorage:', err);
+  }
+};
+
+const getInitialRateLimits = () => {
+  try {
+    const saved = localStorage.getItem(RATE_LIMITS_KEY);
+    if (!saved) return {};
+    const parsed = JSON.parse(saved);
+    const now = Date.now();
+    const active = {};
+    for (const [key, val] of Object.entries(parsed || {})) {
+      if (val?.unblockAt && val.unblockAt > now) {
+        active[key] = val;
+      }
+    }
+    return active;
+  } catch {
+    return {};
+  }
+};
+
+const persistRateLimits = (limitsMap) => {
+  try {
+    localStorage.setItem(RATE_LIMITS_KEY, JSON.stringify(limitsMap));
+  } catch (err) {
+    console.warn('Failed to persist rate limits:', err);
   }
 };
 
@@ -246,9 +273,37 @@ export const sendAgentPrompt = createAsyncThunk(
 
       return { conversationId: activeConvId, assistantMessage };
     } catch (err) {
+      // Remove optimistic unsent user message when backend rejected the request (e.g. 429 rate limit)
+      if (err.response?.status === 429) {
+        dispatch(removeLastMessage({ conversationId: activeConvId, messageId: `user-` }));
+        const data = err.response?.data || {};
+        const headerRetry = Number(err.response?.headers?.['retry-after']);
+        const retryAfterSeconds = Math.max(
+          1,
+          Number(data.retryAfterSeconds) || (Number.isFinite(headerRetry) ? headerRetry : 60)
+        );
+        const limitedAgent = String(data.agent || selectedAgent || 'chat').trim().toLowerCase();
+        const limitValue = Number(data.limit) || null;
+        const rateLimitInfo = {
+          agentKey: limitedAgent,
+          agentLabel: data.agent || limitedAgent,
+          requestedMode: selectedAgent,
+          limit: limitValue,
+          retryAfterSeconds,
+          unblockAt: Date.now() + retryAfterSeconds * 1000,
+        };
+        dispatch(setAgentRateLimit(rateLimitInfo));
+        return rejectWithValue({
+          conversationId: activeConvId,
+          status: 429,
+          rateLimit: rateLimitInfo,
+          message: `Rate limit reached for ${rateLimitInfo.agentLabel}. Try again in ${retryAfterSeconds}s.`,
+        });
+      }
+
       const errorMsg =
         err.code === 'ECONNABORTED'
-          ? 'Agent Service timed out (30s) without responding. Check Backend/services/agent/index.js routing.'
+          ? 'Agent Service timed out without responding. Please try again.'
           : err.response?.data?.message ||
             err.message ||
             'Failed to get response from Cortex AI Agent.';
@@ -269,6 +324,7 @@ const initialState = {
   activeArtifact: null,
   pdfFilesByConversation: getInitialPdfContext(),
   usePdfRagContext: true,
+  rateLimitsByAgent: getInitialRateLimits(),
   messagesMap: getInitialMessages(),
   isLoadingConversations: false,
   isLoadingMessages: false,
@@ -335,6 +391,30 @@ export const chatSlice = createSlice({
         conv.updatedAt = new Date().toISOString();
       }
     },
+    setAgentRateLimit: (state, action) => {
+      const info = action.payload;
+      if (!info?.agentKey) return;
+      state.rateLimitsByAgent[info.agentKey] = info;
+      persistRateLimits(state.rateLimitsByAgent);
+    },
+    clearAgentRateLimit: (state, action) => {
+      const agentKey = action.payload;
+      if (agentKey) {
+        delete state.rateLimitsByAgent[agentKey];
+      } else {
+        state.rateLimitsByAgent = {};
+      }
+      persistRateLimits(state.rateLimitsByAgent);
+    },
+    removeLastMessage: (state, action) => {
+      const { conversationId } = action.payload || {};
+      if (!conversationId || !Array.isArray(state.messagesMap[conversationId])) return;
+      const list = state.messagesMap[conversationId];
+      if (list.length > 0 && list[list.length - 1]?.role === 'user') {
+        list.pop();
+        persistMessagesMap(state.messagesMap);
+      }
+    },
     clearMessages: (state, action) => {
       const conversationId = action.payload;
       if (conversationId) {
@@ -350,6 +430,7 @@ export const chatSlice = createSlice({
       state.activeArtifact = null;
       state.pdfFilesByConversation = {};
       state.usePdfRagContext = true;
+      state.rateLimitsByAgent = {};
       state.messagesMap = {};
       state.isLoadingConversations = false;
       state.isLoadingMessages = false;
@@ -358,6 +439,7 @@ export const chatSlice = createSlice({
       localStorage.removeItem(TASK_ID_KEY);
       localStorage.removeItem(MESSAGES_MAP_KEY);
       localStorage.removeItem(PDF_CONTEXT_KEY);
+      localStorage.removeItem(RATE_LIMITS_KEY);
     },
   },
   extraReducers: (builder) => {
@@ -444,7 +526,11 @@ export const chatSlice = createSlice({
       })
       .addCase(sendAgentPrompt.rejected, (state, action) => {
         state.isSending = false;
-        state.error = action.payload?.message || 'Failed to send prompt';
+        // 429 rate limits have their own dedicated live countdown banner
+        state.error =
+          action.payload?.status === 429
+            ? null
+            : action.payload?.message || 'Failed to send prompt';
       });
   },
 });
@@ -455,6 +541,9 @@ export const {
   setPptStyle,
   setUsePdfRagContext,
   registerConversationPdf,
+  setAgentRateLimit,
+  clearAgentRateLimit,
+  removeLastMessage,
   setActiveArtifact,
   closeArtifactPanel,
   setCurrentConversationId,

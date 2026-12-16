@@ -23,6 +23,7 @@ import {
   Paperclip,
   Database,
   X,
+  Clock,
 } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
 import MarkdownRenderer from '../../components/chat/MarkdownRenderer';
@@ -38,6 +39,48 @@ const AGENT_MODES = [
   { id: 'vision', label: 'Image', icon: ImageIcon, description: 'Image generation & visuals' },
   { id: 'search', label: 'Search', icon: Globe, description: 'Live web search & lookups' },
 ];
+
+const MODE_TO_RATE_KEYS = {
+  chat: ['chat'],
+  coding: ['coding'],
+  pdf: ['pdf', 'pdfrag'],
+  ppt: ['ppt'],
+  vision: ['vision', 'imageanalyzer'],
+  search: ['search'],
+};
+
+const formatCountdown = (seconds) => {
+  const safe = Math.max(0, Math.ceil(Number(seconds) || 0));
+  const mins = Math.floor(safe / 60);
+  const secs = safe % 60;
+  if (mins > 0) {
+    return `${mins}m ${String(secs).padStart(2, '0')}s`;
+  }
+  return `${secs}s`;
+};
+
+const getRemainingSeconds = (entry, nowMs) => {
+  if (!entry?.unblockAt) return 0;
+  const totalWindowMs = Math.max(1, Number(entry.retryAfterSeconds) || 60) * 1000;
+  const startedAt = entry.unblockAt - totalWindowMs;
+  const effectiveNow = Math.max(nowMs, startedAt);
+  return Math.max(0, Math.ceil((entry.unblockAt - effectiveNow) / 1000));
+};
+
+const resolveTargetRateLimitKey = ({
+  activeAgent,
+  attachedFile,
+  usePdfRagContext,
+  hasIndexedPdf,
+}) => {
+  if (attachedFile?.kind === 'pdf') return 'pdfrag';
+  if ((activeAgent === 'pdf' || activeAgent === 'auto') && usePdfRagContext && hasIndexedPdf) {
+    return 'pdfrag';
+  }
+  if (attachedFile?.kind === 'image') return 'imageanalyzer';
+  if (activeAgent && activeAgent !== 'auto') return activeAgent;
+  return null;
+};
 
 const PPT_SLIDE_COUNTS = [1, 2, 3, 4, 5, 6];
 
@@ -150,6 +193,8 @@ export const ChatWorkspace = () => {
     isLoadingMessages,
     isSending,
     chatError,
+    rateLimitsByAgent,
+    clearAgentRateLimit,
     fetchMessages,
     sendAgentPrompt,
     showToast,
@@ -167,6 +212,7 @@ export const ChatWorkspace = () => {
   const [showScrollBottom, setShowScrollBottom] = useState(false);
   const [attachedFile, setAttachedFile] = useState(null);
   const [sendingKind, setSendingKind] = useState(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
 
   const scrollRef = useRef(null);
   const textareaRef = useRef(null);
@@ -180,6 +226,49 @@ export const ChatWorkspace = () => {
     ? pdfFilesByConversation[currentConversationId] || []
     : [];
   const hasIndexedPdf = indexedPdfs.length > 0;
+  const hasAnyRateLimit = Object.keys(rateLimitsByAgent || {}).length > 0;
+
+  useEffect(() => {
+    if (!hasAnyRateLimit) return undefined;
+
+    const timer = setInterval(() => {
+      const current = Date.now();
+      setNowMs(current);
+      Object.entries(rateLimitsByAgent || {}).forEach(([key, info]) => {
+        if (!info?.unblockAt || info.unblockAt <= current) {
+          clearAgentRateLimit(key);
+        }
+      });
+    }, 1000);
+
+    return () => clearInterval(timer);
+  }, [hasAnyRateLimit, rateLimitsByAgent, clearAgentRateLimit]);
+
+  const activeCooldowns = Object.values(rateLimitsByAgent || {})
+    .map((entry) => ({
+      ...entry,
+      remainingSeconds: getRemainingSeconds(entry, nowMs),
+    }))
+    .filter((entry) => entry.remainingSeconds > 0);
+
+  const targetRateKey = resolveTargetRateLimitKey({
+    activeAgent,
+    attachedFile,
+    usePdfRagContext,
+    hasIndexedPdf,
+  });
+
+  const targetCooldownEntry = targetRateKey
+    ? activeCooldowns.find((entry) => entry.agentKey === targetRateKey) || null
+    : null;
+  const targetCooldownSeconds = targetCooldownEntry?.remainingSeconds || 0;
+
+  // Show either the cooldown blocking the selected agent, or the latest active cooldown (e.g. hit via Auto)
+  const bannerCooldown =
+    targetCooldownEntry ||
+    activeCooldowns.find((entry) => entry.requestedMode === activeAgent) ||
+    activeCooldowns[0] ||
+    null;
   const acceptedFileTypes =
     activeAgent === 'auto'
       ? 'image/*,.pdf,application/pdf'
@@ -310,6 +399,26 @@ export const ChatWorkspace = () => {
 
     if ((!trimmed && !canSendAttachment) || isSending) return;
 
+    const effectiveTargetRateKey = resolveTargetRateLimitKey({
+      activeAgent: targetAgent,
+      attachedFile,
+      usePdfRagContext,
+      hasIndexedPdf,
+    });
+    const effectiveCooldown = effectiveTargetRateKey
+      ? activeCooldowns.find((entry) => entry.agentKey === effectiveTargetRateKey)
+      : null;
+
+    if (effectiveCooldown && effectiveCooldown.remainingSeconds > 0) {
+      showToast(
+        `${effectiveCooldown.agentLabel} is cooling down. Available in ${formatCountdown(
+          effectiveCooldown.remainingSeconds
+        )}.`,
+        'info'
+      );
+      return;
+    }
+
     if (overrideAgent) {
       handleSelectAgent(overrideAgent);
     }
@@ -346,10 +455,16 @@ export const ChatWorkspace = () => {
         ...(queryExistingPdf ? { usePdfRag: true } : {}),
       });
     } catch (err) {
-      showToast(
-        err?.message || 'Failed to get response from Cortex AI Agent.',
-        'error'
-      );
+      if (err?.status === 429) {
+        if (trimmed) {
+          setInputValue((prev) => prev || trimmed);
+        }
+      } else {
+        showToast(
+          err?.message || 'Failed to get response from Cortex AI Agent.',
+          'error'
+        );
+      }
     } finally {
       setSendingKind(null);
     }
@@ -637,6 +752,55 @@ export const ChatWorkspace = () => {
 
       {/* Sticky Bottom Chat Composer Area */}
       <div className="shrink-0 sticky bottom-0 z-20 border-t border-[#232B3E] bg-[#0E1118]/90 backdrop-blur-md px-4 sm:px-6 pt-2.5 pb-3.5 sm:py-3.5">
+        {bannerCooldown && (
+          <div className="max-w-4xl mx-auto mb-2.5 rounded-xl bg-amber-500/10 border border-amber-500/30 px-3.5 py-2.5 text-xs text-amber-200 shadow-sm">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <Clock className="w-4 h-4 text-amber-400 shrink-0 animate-pulse" />
+                <div className="min-w-0">
+                  <span className="font-semibold text-amber-300">
+                    {bannerCooldown.agentLabel} rate limit reached
+                  </span>
+                  {bannerCooldown.limit ? (
+                    <span className="text-amber-200/75">
+                      {' '}
+                      ({bannerCooldown.limit} requests/min)
+                    </span>
+                  ) : null}
+                  {activeCooldowns.length > 1 && (
+                    <span className="ml-2 text-[11px] text-amber-200/65">
+                      +{activeCooldowns.length - 1} other{' '}
+                      {activeCooldowns.length - 1 === 1 ? 'agent' : 'agents'} cooling down
+                    </span>
+                  )}
+                </div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <span className="text-[11px] text-amber-200/80">Available in</span>
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/35 font-mono text-xs font-semibold text-amber-300 tabular-nums">
+                  {formatCountdown(bannerCooldown.remainingSeconds)}
+                </span>
+              </div>
+            </div>
+            <div className="mt-2 h-1 w-full rounded-full bg-amber-950/60 overflow-hidden">
+              <div
+                className="h-full rounded-full bg-gradient-to-r from-amber-400 to-orange-400 transition-all duration-1000 ease-linear"
+                style={{
+                  width: `${Math.min(
+                    100,
+                    Math.max(
+                      0,
+                      (bannerCooldown.remainingSeconds /
+                        Math.max(1, Number(bannerCooldown.retryAfterSeconds) || 60)) *
+                        100
+                    )
+                  )}%`,
+                }}
+              />
+            </div>
+          </div>
+        )}
+
         {chatError && (
           <div className="max-w-4xl mx-auto mb-2.5 p-2.5 rounded-xl bg-red-500/10 border border-red-500/25 text-xs text-red-400 flex items-center gap-2">
             <AlertCircle className="w-4 h-4 shrink-0" />
@@ -662,21 +826,38 @@ export const ChatWorkspace = () => {
             {AGENT_MODES.map((mode) => {
               const Icon = mode.icon;
               const isSelected = activeAgent === mode.id;
+              const modeRateKeys = MODE_TO_RATE_KEYS[mode.id] || [];
+              const pillCooldown = activeCooldowns
+                .filter((entry) => modeRateKeys.includes(entry.agentKey))
+                .sort((a, b) => a.remainingSeconds - b.remainingSeconds)[0];
               return (
                 <button
                   key={mode.id}
                   type="button"
                   onClick={() => handleSelectAgent(mode.id)}
                   disabled={isSending}
-                  title={mode.description}
+                  title={
+                    pillCooldown
+                      ? `${pillCooldown.agentLabel} rate-limited — available in ${formatCountdown(
+                          pillCooldown.remainingSeconds
+                        )}`
+                      : mode.description
+                  }
                   className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition-all shrink-0 border cursor-pointer disabled:opacity-60 ${
                     isSelected
                       ? 'bg-gradient-to-r from-[#7C5CFF] to-[#9B6DFF] text-white border-[#8B7CFF] shadow-[0_0_16px_rgba(139,124,255,0.4)]'
+                      : pillCooldown
+                      ? 'bg-amber-500/10 text-amber-300 border-amber-500/35 hover:border-amber-400/60'
                       : 'bg-[#181D2A] text-[#94A3B8] border-[#232B3E] hover:text-[#F1F5F9] hover:border-[#374361]'
                   }`}
                 >
                   <Icon className="w-3.5 h-3.5" />
                   <span>{mode.label}</span>
+                  {pillCooldown && (
+                    <span className="ml-0.5 px-1.5 py-0.2 rounded-full bg-black/25 text-[10px] font-mono tabular-nums text-amber-200">
+                      {formatCountdown(pillCooldown.remainingSeconds)}
+                    </span>
+                  )}
                 </button>
               );
             })}
@@ -884,13 +1065,31 @@ export const ChatWorkspace = () => {
                 type="submit"
                 disabled={
                   (!inputValue.trim() && !isAttachmentAllowedFor(activeAgent, attachedFile)) ||
-                  isSending
+                  isSending ||
+                  targetCooldownSeconds > 0
                 }
-                className="p-2 rounded-xl bg-[#8B7CFF] hover:bg-[#7C6BF0] text-[#0B0D12] transition-all disabled:opacity-30 disabled:cursor-not-allowed shadow-md cursor-pointer"
-                title="Send Prompt"
+                className={`p-2 rounded-xl transition-all disabled:cursor-not-allowed shadow-md cursor-pointer flex items-center gap-1.5 ${
+                  targetCooldownSeconds > 0
+                    ? 'bg-amber-500/20 text-amber-300 border border-amber-500/35 opacity-80 px-2.5'
+                    : 'bg-[#8B7CFF] hover:bg-[#7C6BF0] text-[#0B0D12] disabled:opacity-30'
+                }`}
+                title={
+                  targetCooldownSeconds > 0
+                    ? `${targetCooldownEntry?.agentLabel || 'Agent'} cooling down — available in ${formatCountdown(
+                        targetCooldownSeconds
+                      )}`
+                    : 'Send Prompt'
+                }
               >
                 {isSending ? (
                   <Loader2 className="w-4 h-4 animate-spin" />
+                ) : targetCooldownSeconds > 0 ? (
+                  <>
+                    <Clock className="w-3.5 h-3.5" />
+                    <span className="text-[11px] font-mono font-semibold tabular-nums">
+                      {formatCountdown(targetCooldownSeconds)}
+                    </span>
+                  </>
                 ) : (
                   <Send className="w-4 h-4" />
                 )}

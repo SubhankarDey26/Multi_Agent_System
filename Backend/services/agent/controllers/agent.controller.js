@@ -4,6 +4,11 @@ import { addMessage } from "../config/memory.js"
 
 export const agent=async (req,res)=>{
     try{
+        const userId = req.get("x-user-id");
+        if (!userId) {
+            return res.status(401).json({ message: "Unauthorized" });
+        }
+
         const {prompt, conversationId, agent: requestedAgent, slideCount, pptStyle}=req.body
         const file=req.file
         const safePrompt = typeof prompt === "string" && prompt.trim()
@@ -15,15 +20,9 @@ export const agent=async (req,res)=>{
         const normalizedSlideCount = slideCount !== undefined ? Math.min(6, Math.max(1, Number(slideCount) || 5)) : 5
         const normalizedPptStyle = typeof pptStyle === "string" && pptStyle.trim() ? pptStyle.trim().toLowerCase() : "professional"
 
-        await axios.post(`${process.env.CHAT_SERVICE}/save-message`,
-            {
-                conversationId,
-                role:"user",
-                content:safePrompt
-
-            })
             const result=await graph.invoke({
                 prompt: safePrompt,
+                userId,
                 conversationId,
                 agent: selectedAgent,
                 slideCount: normalizedSlideCount,
@@ -31,6 +30,12 @@ export const agent=async (req,res)=>{
                 file
             })
             const response = result.aiResponse ?? ""
+            await axios.post(`${process.env.CHAT_SERVICE}/save-message`,
+            {
+                conversationId,
+                role:"user",
+                content:safePrompt
+            })
             await addMessage(conversationId,"user",safePrompt)
             await addMessage(conversationId,"assistant",response)
               await axios.post(`${process.env.CHAT_SERVICE}/save-message`,
@@ -50,6 +55,14 @@ export const agent=async (req,res)=>{
     }
     catch(error)
     {
+        if (error.statusCode === 429) {
+            res.set("Retry-After", String(error.rateLimit.retryAfterSeconds));
+            return res.status(429).json({
+                message: "Agent rate limit exceeded",
+                ...error.rateLimit,
+            });
+        }
+
         return res.status(500).json({
             message:`Agent Error ${error}`
         })

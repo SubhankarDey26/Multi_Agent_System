@@ -26,6 +26,7 @@ import {
   setPptSlideCount as setPptSlideCountAction,
   setPptStyle as setPptStyleAction,
   setUsePdfRagContext as setUsePdfRagContextAction,
+  clearAgentRateLimit as clearAgentRateLimitAction,
   setActiveArtifact as setActiveArtifactAction,
   closeArtifactPanel as closeArtifactPanelAction,
   setCurrentConversationId as setCurrentConversationIdAction,
@@ -104,6 +105,7 @@ export const useAppStore = () => {
   const pptStyle = useAppSelector((state) => state.chat.pptStyle);
   const pdfFilesByConversation = useAppSelector((state) => state.chat.pdfFilesByConversation);
   const usePdfRagContext = useAppSelector((state) => state.chat.usePdfRagContext);
+  const rateLimitsByAgent = useAppSelector((state) => state.chat.rateLimitsByAgent);
   const activeArtifact = useAppSelector((state) => state.chat.activeArtifact);
   const messagesMap = useAppSelector((state) => state.chat.messagesMap);
   const isLoadingConversations = useAppSelector((state) => state.chat.isLoadingConversations);
@@ -232,6 +234,13 @@ export const useAppStore = () => {
     [dispatch]
   );
 
+  const clearAgentRateLimit = useCallback(
+    (agentKey) => {
+      dispatch(clearAgentRateLimitAction(agentKey));
+    },
+    [dispatch]
+  );
+
   const setActiveArtifact = useCallback(
     (artifact) => {
       dispatch(setActiveArtifactAction(artifact));
@@ -321,6 +330,7 @@ export const useAppStore = () => {
     pptStyle,
     pdfFilesByConversation,
     usePdfRagContext,
+    rateLimitsByAgent,
     activeArtifact,
     messagesMap,
     isLoadingConversations,
@@ -350,6 +360,7 @@ export const useAppStore = () => {
     setPptSlideCount,
     setPptStyle,
     setUsePdfRagContext,
+    clearAgentRateLimit,
     setActiveArtifact,
     closeArtifactPanel,
     setCurrentConversationId,

@@ -1,4 +1,5 @@
 import { getModel } from "../config/llmModel.js";
+import { checkAgentLimit } from "../config/agentLimit.js";
 
 const VALID_AGENTS = new Set([
   "chat",
@@ -17,32 +18,42 @@ const AGENT_CANONICAL_MAP = {
   imageanalyzer: "ImageAnalyzer",
 };
 
+const applyAgentLimit = async (state, agent) => {
+  const result = await checkAgentLimit(state.userId, agent.toLowerCase());
+  if (!result.allowed) {
+    const error = new Error(`Rate limit exceeded for ${agent}`);
+    error.statusCode = 429;
+    error.rateLimit = {
+      agent,
+      limit: result.limit,
+      retryAfterSeconds: result.retryAfterSeconds,
+    };
+    throw error;
+  }
+
+  return {
+    ...state,
+    agent,
+  };
+};
+
 export const router = async (state) => {
   const requested = typeof state.agent === "string" ? state.agent.trim().toLowerCase() : "auto";
   const mappedRequested = AGENT_CANONICAL_MAP[requested] || requested;
 
   // Bypass LLM routing when the user explicitly selected an agent
   if (requested && requested !== "auto" && VALID_AGENTS.has(requested)) {
-    return {
-      ...state,
-      agent: mappedRequested,
-    };
+    return applyAgentLimit(state, mappedRequested);
   }
 
   const mime = String(state.file?.mimetype || state.file?.mimeType || "").toLowerCase();
 
   if (mime === "application/pdf") {
-    return {
-      ...state,
-      agent: "pdfRag",
-    };
+    return applyAgentLimit(state, "pdfRag");
   }
 
   if (mime.startsWith("image/")) {
-    return {
-      ...state,
-      agent: "ImageAnalyzer",
-    };
+    return applyAgentLimit(state, "ImageAnalyzer");
   }
 
   const llm = await getModel("router");
@@ -101,8 +112,5 @@ export const router = async (state) => {
   const response = await llm.invoke(prompt);
   const rawAgent = String(response.content || "").trim().toLowerCase().replace(/[^a-z]/g, "");
   const normalized = rawAgent === "image" ? "vision" : rawAgent;
-  return {
-    ...state,
-    agent: VALID_AGENTS.has(normalized) ? normalized : "chat",
-  };
+  return applyAgentLimit(state, VALID_AGENTS.has(normalized) ? normalized : "chat");
 };
