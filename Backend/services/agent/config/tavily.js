@@ -3,8 +3,19 @@ import { TavilySearch } from "@langchain/tavily";
 
 dotenv.config();
 
-export const SearchTool=new TavilySearch({
-    maxResults:5,
-    topic:"general",
-    includeImages:true
-})
+let cachedTavily = null;
+
+function getTavily() {
+  if (!cachedTavily) {
+    cachedTavily = new TavilySearch({
+      maxResults: 5,
+      topic: "general",
+      includeImages: true,
+    });
+  }
+  return cachedTavily;
+}
+
+export const SearchTool = {
+  invoke: (input) => getTavily().invoke(input),
+};
