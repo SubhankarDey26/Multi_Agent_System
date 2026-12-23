@@ -6,8 +6,17 @@ import {
   browserLocalPersistence,
   signOut,
 } from 'firebase/auth';
-import { auth, googleProvider } from '../../utils/firebase.js';
+import { auth, googleProvider, firebaseInitError } from '../../utils/firebase.js';
 import api from '../../utils/axios.js';
+
+function assertFirebaseAuth() {
+  if (!auth || !googleProvider) {
+    throw new Error(
+      firebaseInitError ||
+        'Firebase Auth is not initialized. Check VITE_FIREBASE_API_KEY and rebuild the frontend.'
+    );
+  }
+}
 
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
 const REDIRECT_PENDING_KEY = 'cortex_google_redirect_pending';
@@ -116,6 +125,7 @@ export const authService = {
    * Popup avoids Chrome's third-party storage partitioning issue on localhost.
    */
   async loginWithGoogle() {
+    assertFirebaseAuth();
     await setPersistence(auth, browserLocalPersistence);
     const result = await signInWithPopup(auth, googleProvider);
     return await exchangeFirebaseUserWithBackend(result.user);
@@ -125,6 +135,7 @@ export const authService = {
    * Fallback Google Sign-In via full-page Redirect (used when popups are blocked).
    */
   async initiateGoogleRedirect() {
+    assertFirebaseAuth();
     sessionStorage.setItem(REDIRECT_PENDING_KEY, '1');
     await setPersistence(auth, browserLocalPersistence);
     return signInWithRedirect(auth, googleProvider);
@@ -139,6 +150,7 @@ export const authService = {
    */
   async handleGoogleRedirectResult() {
     try {
+      if (!auth) return null;
       const result = await getRedirectResult(auth);
       if (!result?.user) return null;
       return await exchangeFirebaseUserWithBackend(result.user);
@@ -158,7 +170,9 @@ export const authService = {
     }
 
     try {
-      await signOut(auth);
+      if (auth) {
+        await signOut(auth);
+      }
     } catch (err) {
       console.warn('Firebase signOut warning:', err);
     }
