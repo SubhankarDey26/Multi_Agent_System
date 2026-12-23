@@ -65,7 +65,7 @@ services:
         fromService:
           type: web
           name: cortex-chat
-          property: hostport
+          envVarKey: RENDER_EXTERNAL_URL
       - key: MONGO_URI
         sync: false
       - key: GROQ_API_KEY
@@ -114,17 +114,17 @@ services:
         fromService:
           type: web
           name: cortex-auth
-          property: hostport
+          envVarKey: RENDER_EXTERNAL_URL
       - key: CHAT_SERVICE_URL
         fromService:
           type: web
           name: cortex-chat
-          property: hostport
+          envVarKey: RENDER_EXTERNAL_URL
       - key: AGENT_SERVICE_URL
         fromService:
           type: web
           name: cortex-agent
-          property: hostport
+          envVarKey: RENDER_EXTERNAL_URL
       - key: FRONTEND_URL
         sync: false
       - fromGroup: cortex-internal

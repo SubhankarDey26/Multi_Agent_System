@@ -13,7 +13,7 @@ dotenv.config()
 const port = process.env.PORT || 8000
 
 const normalizeServiceUrl = (raw) => {
-    const val = String(raw || "").trim()
+    const val = String(raw || "").trim().replace(/\/+$/, "")
     if (!val) return ""
     if (val.startsWith("http://") || val.startsWith("https://")) return val
     return `http://${val}`
