@@ -29,7 +29,7 @@ app.use((req, res, next) => {
 
 app.use("/", router)
 
-app.listen(port, () => {
+app.listen(port, "0.0.0.0", () => {
     console.log(`Agent Service Started on Port ${port}`)
     connectToDb()
 })

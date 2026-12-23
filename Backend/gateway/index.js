@@ -64,6 +64,6 @@ app.use("/api/agent",protect,proxyWithHeader(AGENT_SERVICE_URL,{parseReqBody:fal
 
 app.get("/api/me",protect,getCurrentUser)
 
-app.listen(port,()=>{
+app.listen(port, "0.0.0.0", ()=>{
     console.log(`Gateway Started on Port ${port}`)
 })

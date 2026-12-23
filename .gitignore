@@ -70,3 +70,6 @@ Thumbs.db
 *.sln.docstates
 *.swp
 *.swo
+
+# Personal project documentation (local only)
+PROJECT_NOTES.md
